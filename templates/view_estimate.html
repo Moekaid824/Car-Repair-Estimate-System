@@ -1,5 +1,8 @@
-{% extends "base.html" %} {% block content %}
-<section class="page-header">
+{% extends "base.html" %}
+{% block title %}Estimate #{{ estimate.id }}{% endblock %}
+{% block content %}
+<section class="page-header no-print">
+  <p class="eyebrow">ESTIMATE DETAILS</p>
   <h2>Repair Estimate #{{ estimate.id }}</h2>
   <p>Created on {{ estimate.created_at }}</p>
 
@@ -10,9 +13,8 @@
 
 <section class="card estimate-detail">
   <div class="shop-info">
-    <h2>Moe's Auto Repair</h2>
-    <p>Dearborn, Michigan</p>
-    <p>Phone: (804) 528-7719</p>
+    <div><h2>Moe's Auto Repair</h2><p>Dearborn, Michigan</p><p>Phone: (804) 528-7719</p></div>
+    <div class="document-id"><strong>Estimate #{{ estimate.id }}</strong><p>Created {{ estimate.created_at }}</p>{% if estimate.updated_at %}<p>Updated {{ estimate.updated_at }}</p>{% endif %}</div>
   </div>
 
   <div class="button-row no-print estimate-actions">
@@ -47,7 +49,7 @@
         type="button"
         class="button"
         data-estimate-id="{{ estimate.id }}"
-        onclick="runAiReview(this.dataset.estimateId)"
+        onclick="runAiReview(this.dataset.estimateId, this)"
       >
         Check With AI
       </button>
@@ -55,31 +57,22 @@
 
     <div id="ai-review-results" class="assistant-results">
       <p id="ai-review-source" class="assistant-source"></p>
-      <pre id="ai-review-content"></pre>
+      <div id="ai-review-content" class="ai-review-content" aria-live="polite"></div>
     </div>
   </div>
 
-  <h3>Customer Information</h3>
-  <p><strong>Name:</strong> {{ estimate.customer_name }}</p>
-  <p><strong>Phone:</strong> {{ estimate.phone }}</p>
-
-  <h3>Vehicle Information</h3>
-  <p>
-    <strong>Vehicle:</strong>
-    {{ estimate.year }} {{ estimate.make }} {{ estimate.model }}
-  </p>
-
-  <p><strong>VIN:</strong> {{ estimate.vin or "Not provided" }}</p>
-  <h3>Repair Description</h3>
-  <p>{{ estimate.repair_description }}</p>
-
-  <h3>Parts</h3>
-
+  <div class="estimate-grid">
+    <section class="detail-panel"><h3>Customer Information</h3><p><strong>{{ estimate.customer_name }}</strong></p><p>{{ estimate.phone }}</p></section>
+    <section class="detail-panel"><h3>Vehicle Information</h3><p><strong>{{ estimate.year }} {{ estimate.make }} {{ estimate.model }}</strong></p><p>VIN: {{ estimate.vin or "Not provided" }}</p></section>
+  </div>
+  <section class="detail-section"><h3>Repair Description</h3><div class="description-box">{{ estimate.repair_description }}</div></section>
+  <section class="detail-section"><h3>Parts</h3>
   {% if parts %}
-  <table class="estimate-table">
+  <div class="table-scroll"><table class="estimate-table">
     <thead>
       <tr>
         <th>Part Name</th>
+        <th>Classification</th>
         <th>Quantity</th>
         <th>Part Cost</th>
         <th>Line Total</th>
@@ -90,20 +83,27 @@
       {% for part in parts %}
       <tr>
         <td>{{ part.part_name }}</td>
+        <td>{{ part.part_type }}</td>
         <td>{{ part.quantity }}</td>
         <td>{{ money(part.part_cost) }}</td>
         <td>{{ money(part.line_total) }}</td>
       </tr>
       {% endfor %}
     </tbody>
-  </table>
+  </table></div>
   {% else %}
   <p>No parts were added.</p>
   {% endif %}
 
-  <h3>Labor and Extra Costs</h3>
+  </section>
+  <section class="detail-section"><h3>Labor &amp; Paint Materials</h3>
+  {% if operations %}<div class="table-scroll"><table class="estimate-table"><thead><tr><th>Operation</th><th>Category</th><th>Hours</th><th>Rate</th><th>Line total</th></tr></thead><tbody>
+  {% for op in operations %}<tr><td>{{ op.description }}</td><td>{{ op.category }}</td><td>{{ op.hours }}</td><td>{{ money(op.rate) }}</td><td>{{ money(op.line_total) }}</td></tr>{% endfor %}
+  </tbody></table></div>{% else %}<p>No labor or materials operations were added.</p>{% endif %}
+  </section>
+  <section class="detail-section"><h3>Estimate Totals</h3>
 
-  <table class="estimate-table">
+  <table class="estimate-table detail-costs">
     <tbody>
       <tr>
         <th>Parts Total</th>
@@ -111,20 +111,17 @@
       </tr>
 
       <tr>
-        <th>Labor Hours</th>
+        <th>Technician Labor Hours</th>
         <td>{{ estimate.labor_hours }}</td>
       </tr>
 
-      <tr>
-        <th>Labor Rate</th>
-        <td>{{ money(estimate.labor_rate) }}</td>
-      </tr>
 
       <tr>
-        <th>Labor Total</th>
+        <th>Technician Labor Total</th>
         <td>{{ money(estimate.labor_total) }}</td>
       </tr>
 
+      <tr><th>Paint Materials</th><td>{{ money(estimate.materials_total) }}</td></tr>
       <tr>
         <th>Extra Costs</th>
         <td>{{ money(estimate.extra_costs) }}</td>
@@ -132,7 +129,7 @@
 
       <tr>
         <th>Extra Cost Notes</th>
-        <td>{{ estimate.extra_cost_notes }}</td>
+        <td>{{ estimate.extra_cost_notes or "—" }}</td>
       </tr>
 
       <tr>
@@ -140,6 +137,8 @@
         <td>{{ money(estimate.subtotal) }}</td>
       </tr>
 
+      <tr><th>Taxable Subtotal</th><td>{{ money(estimate.taxable_subtotal) }}</td></tr>
+      <tr><th>Tax Applies To</th><td>{% set selected = [] %}{% for key, label in [('parts','Parts'),('labor','Labor'),('materials','Paint materials'),('extra','Extra costs')] if estimate['tax_' ~ key] %}{% if selected %}, {% endif %}{{ label }}{% set _ = selected.append(label) %}{% endfor %}{% if not selected %}None{% endif %}</td></tr>
       <tr>
         <th>Tax Rate</th>
         <td>{{ estimate.tax_rate }}%</td>
@@ -157,8 +156,9 @@
     </tbody>
   </table>
 
+  </section>
   <form
-    class="no-print"
+    class="no-print delete-area"
     method="POST"
     action="{{ url_for('delete_estimate', estimate_id=estimate.id) }}"
     onsubmit="return confirm('Are you sure you want to delete this estimate?');"
@@ -167,8 +167,11 @@
   </form>
 </section>
 
+<script src="{{ url_for('static', filename='ai-review.js') }}"></script>
 <script>
-  function runAiReview(estimateId) {
+  function runAiReview(estimateId, button) {
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
     const results = document.getElementById("ai-review-results");
     const source = document.getElementById("ai-review-source");
     const content = document.getElementById("ai-review-content");
@@ -184,10 +187,13 @@
       .then(function (data) {
         if (data.success) {
           source.textContent = `Review source: ${data.source}`;
-          content.textContent = data.review;
+          renderAiReview(content, data.review);
 
           if (data.message) {
-            content.textContent += "\n\n" + data.message;
+            const note = document.createElement("p");
+            note.className = "ai-review-note";
+            note.textContent = data.message;
+            content.appendChild(note);
           }
         } else {
           source.textContent = "Review failed";
@@ -197,6 +203,10 @@
       .catch(function () {
         source.textContent = "Review failed";
         content.textContent = "Could not connect to the AI review route.";
+      })
+      .finally(function () {
+        button.disabled = false;
+        button.removeAttribute("aria-busy");
       });
   }
 </script>

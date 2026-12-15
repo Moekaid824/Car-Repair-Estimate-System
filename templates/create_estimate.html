@@ -1,15 +1,20 @@
-{% extends "base.html" %} {% block content %}
+{% extends "base.html" %}
+{% block title %}New Estimate{% endblock %}
+{% block content %}
 <section class="page-header">
+  <p class="eyebrow">ESTIMATE BUILDER</p>
   <h2>Create New Estimate</h2>
   <p>Fill out the repair estimate form below.</p>
 </section>
 
 <form
-  class="card estimate-form"
+  class="estimate-form builder-layout"
   method="POST"
   action="{{ url_for('create_estimate') }}"
 >
-  <h3>Customer Information</h3>
+  <div class="builder-fields">
+  <section class="card form-section">
+  <h3><span class="step-number">01</span> Customer Information</h3>
 
   <div class="form-grid two">
     <div>
@@ -34,7 +39,9 @@
     </div>
   </div>
 
-  <h3>Vehicle Information</h3>
+  </section>
+  <section class="card form-section">
+  <h3><span class="step-number">02</span> Vehicle Information</h3>
   <div class="vin-box">
     <label>VIN Decoder</label>
 
@@ -72,8 +79,17 @@
     </div>
   </div>
 
+  </section>
+  <section class="card form-section">
+  <h3><span class="step-number">03</span> Repair Details</h3>
   <div>
     <label>Damage / Repair Description *</label>
+    <textarea
+      name="repair_description"
+      rows="5"
+      placeholder="Describe the damage and repairs needed..."
+      required
+    ></textarea>
     <div class="estimate-ai-helper">
       <button type="button" class="button" onclick="generateEstimateFields()">
         Auto Fill Estimate With AI
@@ -86,12 +102,7 @@
 
       <p id="estimate-ai-message" class="estimate-ai-message"></p>
     </div>
-    <textarea
-      name="repair_description"
-      rows="5"
-      placeholder="Describe the damage and repairs needed..."
-      required
-    ></textarea>
+
     <div class="description-ai-helper">
       <button
         type="button"
@@ -105,94 +116,24 @@
     </div>
   </div>
 
-  <h3>Parts</h3>
-
-  <div id="parts-container">
-    <div class="part-row">
-      <input type="text" name="part_name[]" placeholder="Part name" />
-      <input type="number" name="quantity[]" value="1" min="1" />
-      <input
-        type="number"
-        name="part_cost[]"
-        placeholder="Part cost ($)"
-        step="0.01"
-        min="0"
-      />
-
-      <div class="remove-placeholder"></div>
-    </div>
+  </section>
+  {% include "estimate_lines.html" %}
   </div>
-
-  <button type="button" class="button secondary" onclick="addPart()">
-    + Add Another Part
-  </button>
-
-  <h3>Labor and Extra Costs</h3>
-
-  <div class="form-grid three">
-    <div>
-      <label>Labor Hours</label>
-      <input type="number" name="labor_hours" value="0" step="0.1" min="0" />
-    </div>
-
-    <div>
-      <label>Labor Rate ($ per hour)</label>
-      <input type="number" name="labor_rate" value="0" step="0.01" min="0" />
-    </div>
-
-    <div>
-      <label>Tax Rate (%)</label>
-      <input type="number" name="tax_rate" value="6" step="0.01" min="0" />
-    </div>
-  </div>
-
-  <div class="form-grid two">
-    <div>
-      <label>Extra Costs ($)</label>
-      <input type="number" name="extra_costs" value="0" step="0.01" min="0" />
-    </div>
-
-    <div>
-      <label>Extra Cost Notes</label>
-      <input
-        type="text"
-        name="extra_cost_notes"
-        placeholder="Paint, welding, frame repair, diagnostic fee, etc."
-      />
-    </div>
-  </div>
-
+  <aside class="builder-summary">
+  <section class="card summary-card">
+    <p class="eyebrow">LIVE PREVIEW</p>
+    <h3>Estimate summary</h3>
+    <dl class="summary-list"><div><dt>Parts</dt><dd data-total="parts">$0.00</dd></div><div><dt>Labor</dt><dd data-total="labor">$0.00</dd></div><div><dt>Paint materials</dt><dd data-total="materials">$0.00</dd></div><div><dt>Extra costs</dt><dd data-total="extra">$0.00</dd></div><div><dt>Subtotal</dt><dd data-total="subtotal">$0.00</dd></div><div><dt>Taxable subtotal</dt><dd data-total="taxable">$0.00</dd></div><div><dt>Tax</dt><dd data-total="tax">$0.00</dd></div><div class="summary-total"><dt>Estimated total</dt><dd data-total="total" aria-live="polite">$0.00</dd></div></dl>
+    <p class="muted summary-note">Each line is rounded to cents. Tax applies only to selected categories. Review before saving.</p>
   <div class="button-row">
     <button type="submit" class="button">Create Estimate</button>
     <a class="button secondary" href="{{ url_for('index') }}">Cancel</a>
   </div>
+  </section>
+  </aside>
 </form>
 
 <script>
-  function addPart() {
-    const container = document.getElementById("parts-container");
-
-    const row = document.createElement("div");
-    row.className = "part-row";
-
-    row.innerHTML = `
-      <input type="text" name="part_name[]" placeholder="Part name">
-      <input type="number" name="quantity[]" value="1" min="1">
-      <input type="number" name="part_cost[]" placeholder="Part cost ($)" step="0.01" min="0">
-
-      <button type="button" class="remove-part-btn" onclick="removePart(this)">
-        Remove
-      </button>
-    `;
-
-    container.appendChild(row);
-  }
-
-  function removePart(button) {
-    const row = button.closest(".part-row");
-    row.remove();
-  }
-
   function decodeVin() {
     const vinInput = document.getElementById("vin");
     const message = document.getElementById("vin-message");
@@ -293,39 +234,6 @@
         message.className = "description-ai-message error-text";
       });
   }
-  function escapeHtml(value) {
-    return String(value)
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;")
-      .replaceAll('"', "&quot;")
-      .replaceAll("'", "&#039;");
-  }
-
-  function loadGeneratedParts(parts) {
-    const container = document.getElementById("parts-container");
-    container.innerHTML = "";
-
-    parts.forEach(function (part, index) {
-      const row = document.createElement("div");
-      row.className = "part-row";
-
-      const removeButton =
-        index === 0
-          ? `<div class="remove-placeholder"></div>`
-          : `<button type="button" class="remove-part-btn" onclick="removePart(this)">Remove</button>`;
-
-      row.innerHTML = `
-        <input type="text" name="part_name[]" value="${escapeHtml(part.part_name)}" placeholder="Part name">
-        <input type="number" name="quantity[]" value="${part.quantity}" min="1">
-        <input type="number" name="part_cost[]" value="${part.part_cost}" placeholder="Part cost ($)" step="0.01" min="0">
-        ${removeButton}
-      `;
-
-      container.appendChild(row);
-    });
-  }
-
   function generateEstimateFields() {
     const message = document.getElementById("estimate-ai-message");
 
@@ -345,6 +253,7 @@
       return;
     }
 
+    if (([...document.querySelectorAll('#parts-container [name="part_name[]"]')].some(field => field.value.trim()) || document.querySelector('#operations-container .operation-row') || Number(document.querySelector('[name="extra_costs"]').value) || document.querySelector('[name="extra_cost_notes"]').value.trim()) && !window.confirm("Replace current parts, labor operations, and extra costs with AI suggestions?")) return;
     message.textContent = "Generating estimate fields...";
     message.className = "estimate-ai-message";
 
@@ -375,24 +284,21 @@
 
         loadGeneratedParts(suggestion.parts);
 
-        document.querySelector("input[name='labor_hours']").value =
-          suggestion.labor_hours;
-        document.querySelector("input[name='labor_rate']").value =
-          suggestion.labor_rate;
-        document.querySelector("input[name='tax_rate']").value =
-          suggestion.tax_rate;
+        // Keep the user's tax selections and rate. The old API returns only aggregate labor.
+        loadGeneratedOperations(suggestion);
         document.querySelector("input[name='extra_costs']").value =
           suggestion.extra_costs;
 
         const notesField = document.querySelector(
-          "textarea[name='extra_cost_notes']",
+          "[name='extra_cost_notes']",
         );
         if (notesField) {
           notesField.value = suggestion.extra_cost_notes;
         }
 
+        document.querySelector(".estimate-form").dispatchEvent(new Event("estimate:updated"));
         message.textContent =
-          data.message + " Source: " + data.source + ". Review before saving.";
+          data.message + " Source: " + data.source + ". Classify parts and split the suggested labor into verified operations before saving.";
         message.className = "estimate-ai-message success-text";
       })
       .catch(function () {

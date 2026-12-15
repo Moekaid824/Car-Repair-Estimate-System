@@ -5,6 +5,7 @@ import urllib.request
 import urllib.parse
 import json
 from datetime import datetime
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from dotenv import load_dotenv
 from google import genai
@@ -25,6 +26,11 @@ def get_db_connection():
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
+
+
+LABOR_RATES = {"Mechanical": 115, "Body": 95, "Paint": 95, "Paint materials": 65, "General / other": 110}
+PART_TYPES = ("Unspecified", "OEM", "Aftermarket", "Aftermarket CAPA", "Recycled / used", "Remanufactured")
+TAX_CATEGORIES = ("parts", "labor", "materials", "extra")
 
 
 def init_db():
@@ -92,6 +98,37 @@ def init_db():
     if "updated_at" not in estimate_column_names:
         conn.execute("ALTER TABLE estimates ADD COLUMN updated_at TEXT")
 
+    # Additive, idempotent migration: retain all historical amounts and IDs.
+    for name, definition in {
+        "materials_total": "REAL NOT NULL DEFAULT 0",
+        "taxable_subtotal": "REAL",
+        "tax_parts": "INTEGER NOT NULL DEFAULT 1",
+        "tax_labor": "INTEGER NOT NULL DEFAULT 1",
+        "tax_materials": "INTEGER NOT NULL DEFAULT 1",
+        "tax_extra": "INTEGER NOT NULL DEFAULT 1",
+    }.items():
+        if name not in estimate_column_names:
+            conn.execute(f"ALTER TABLE estimates ADD COLUMN {name} {definition}")
+    if "part_type" not in [c["name"] for c in conn.execute("PRAGMA table_info(parts)")]:
+        conn.execute("ALTER TABLE parts ADD COLUMN part_type TEXT NOT NULL DEFAULT 'Unspecified'")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS labor_operations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            estimate_id INTEGER NOT NULL REFERENCES estimates(id) ON DELETE CASCADE,
+            description TEXT NOT NULL,
+            category TEXT NOT NULL,
+            hours REAL NOT NULL,
+            rate REAL NOT NULL,
+            line_total REAL NOT NULL
+        )
+    """)
+    conn.execute("""
+        INSERT INTO labor_operations (estimate_id, description, category, hours, rate, line_total)
+        SELECT id, 'Original labor (legacy estimate)', 'General / other', labor_hours, labor_rate, labor_total
+        FROM estimates WHERE taxable_subtotal IS NULL AND (labor_hours != 0 OR labor_total != 0)
+        AND NOT EXISTS (SELECT 1 FROM labor_operations WHERE estimate_id = estimates.id)
+    """)
+    conn.execute("UPDATE estimates SET taxable_subtotal = subtotal WHERE taxable_subtotal IS NULL")
     conn.commit()
     conn.close()
 
@@ -104,7 +141,7 @@ def utility_processor():
         except (TypeError, ValueError):
             return "$0.00"
 
-    return dict(money=money)
+    return dict(money=money, labor_rates=LABOR_RATES, part_types=PART_TYPES)
 
 
 def call_gemini_text(prompt):
@@ -155,7 +192,9 @@ def build_rule_based_review(estimate, parts):
     warnings = []
     positives = []
 
-    if labor_rate < labor_low:
+    if labor_hours <= 0:
+        positives.append("No technician labor hours were entered; verify that this is intentional.")
+    elif labor_rate < labor_low:
         warnings.append("The labor rate is unusually low for this vehicle category. Make sure the estimate includes all needed labor.")
     elif labor_rate > labor_high:
         warnings.append("The labor rate is higher than the usual range for this vehicle category.")
@@ -165,7 +204,7 @@ def build_rule_based_review(estimate, parts):
     if labor_hours > 40:
         warnings.append("Labor hours are high, so the repair should have a clear explanation.")
     elif labor_hours > 0:
-        positives.append("Labor hours were included and calculated correctly.")
+        positives.append("Labor hours were included; review individual repair operations.")
 
     if parts_total > 7000 and vehicle_category == "Standard Vehicle":
         warnings.append("The parts total is high for a standard vehicle. Compare OEM and aftermarket part prices.")
@@ -280,7 +319,25 @@ def make_rule_based_repair_description(raw_description):
 
 @app.route("/")
 def index():
-    return render_template("index.html")
+    conn = get_db_connection()
+    try:
+        stats = conn.execute("""
+            SELECT COUNT(*) AS estimate_count,
+                   COALESCE(SUM(total), 0) AS estimate_value,
+                   COALESCE(AVG(total), 0) AS average_value
+            FROM estimates
+        """).fetchone()
+        recent = conn.execute("""
+            SELECT estimates.id, estimates.created_at, estimates.total,
+                   customers.name AS customer_name, vehicles.year, vehicles.make, vehicles.model
+            FROM estimates
+            JOIN customers ON estimates.customer_id = customers.id
+            JOIN vehicles ON estimates.vehicle_id = vehicles.id
+            ORDER BY estimates.id DESC LIMIT 5
+        """).fetchall()
+    finally:
+        conn.close()
+    return render_template("index.html", stats=stats, recent=recent)
 
 
 @app.route("/api/decode-vin")
@@ -878,124 +935,135 @@ Rules:
         "message": "Gemini API was unavailable, so the built-in helper was used."
     })
 
+def decimal_field(value, label, maximum="100000000"):
+    try:
+        number = Decimal(str(value or "0"))
+        if not number.is_finite() or number < 0 or number > Decimal(maximum):
+            raise ValueError
+        # All inputs accept at most two decimal places.
+        rounded = number.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if rounded != number:
+            raise ValueError
+        return rounded
+    except (InvalidOperation, ValueError, TypeError):
+        raise ValueError(f"Enter a valid nonnegative {label} with at most two decimal places.")
+
+
+def cents(number):
+    return number.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def parse_estimate_form(form):
+    def rows(*names):
+        columns = [form.getlist(name) for name in names]
+        if len({len(col) for col in columns}) != 1 or len(columns[0]) > 500:
+            raise ValueError("Invalid estimate rows. Reload the form and try again.")
+        return zip(*columns)
+
+    parts, operations = [], []
+    parts_total = labor_total = materials_total = labor_hours = Decimal(0)
+    for name, kind, qty, cost in rows("part_name[]", "part_type[]", "quantity[]", "part_cost[]"):
+        if not name.strip():
+            if decimal_field(cost, "part cost") != 0:
+                raise ValueError("Enter a name for every priced part.")
+            continue
+        quantity = decimal_field(qty, "part quantity", "10000")
+        if quantity < 1 or quantity != quantity.to_integral_value():
+            raise ValueError("Part quantity must be a positive whole number.")
+        if kind not in PART_TYPES:
+            raise ValueError("Choose a valid part classification.")
+        cost = decimal_field(cost, "part cost")
+        amount = cents(quantity * cost)
+        parts_total += amount
+        parts.append((name.strip(), kind, int(quantity), float(cost), float(amount)))
+    for description, category, hours, rate in rows("operation_description[]", "operation_category[]", "operation_hours[]", "operation_rate[]"):
+        hours = decimal_field(hours, "operation hours", "10000")
+        if category not in LABOR_RATES:
+            raise ValueError("Choose a valid operation category.")
+        rate = decimal_field(rate, "operation rate")
+        if not description.strip():
+            if hours != 0:
+                raise ValueError("Describe every operation with hours entered.")
+            continue
+        amount = cents(hours * rate)
+        if category == "Paint materials":
+            materials_total += amount
+        else:
+            labor_total += amount
+            labor_hours += hours
+        operations.append((description.strip(), category, float(hours), float(rate), float(amount)))
+    extra = decimal_field(form.get("extra_costs"), "extra costs")
+    tax_rate = decimal_field(form.get("tax_rate"), "tax percentage", "100")
+    tax_flags = {f"tax_{key}": int(form.get(f"tax_{key}") == "1") for key in TAX_CATEGORIES}
+    amounts = dict(parts=parts_total, labor=labor_total, materials=materials_total, extra=extra)
+    subtotal = sum(amounts.values(), Decimal(0))
+    taxable_subtotal = sum((v for k, v in amounts.items() if tax_flags[f"tax_{k}"]), Decimal(0))
+    tax_amount = cents(taxable_subtotal * tax_rate / 100)
+    values = dict(
+        labor_hours=float(labor_hours),
+        labor_rate=float(cents(labor_total / labor_hours)) if labor_hours else 0,
+        labor_total=float(labor_total), materials_total=float(materials_total),
+        parts_total=float(parts_total), extra_costs=float(extra),
+        extra_cost_notes=form.get("extra_cost_notes", "").strip(),
+        tax_rate=float(tax_rate), subtotal=float(subtotal), taxable_subtotal=float(taxable_subtotal),
+        tax_amount=float(tax_amount), total=float(subtotal + tax_amount), **tax_flags
+    )
+    return values, parts, operations
+
+
+def read_customer_vehicle(form):
+    fields = {key: form.get(key, "").strip() for key in (
+        "customer_name", "phone", "vin", "vehicle_year", "vehicle_make", "vehicle_model", "repair_description"
+    )}
+    fields["vin"] = fields["vin"].upper()
+    if any(not value for key, value in fields.items() if key != "vin"):
+        raise ValueError("Please fill out all required customer, vehicle, and repair fields.")
+    return fields
+
+
+def save_estimate_lines(conn, estimate_id, parts, operations):
+    conn.execute("DELETE FROM parts WHERE estimate_id = ?", (estimate_id,))
+    conn.execute("DELETE FROM labor_operations WHERE estimate_id = ?", (estimate_id,))
+    conn.executemany("""INSERT INTO parts (estimate_id, part_name, part_type, quantity, part_cost, line_total)
+                        VALUES (?, ?, ?, ?, ?, ?)""", [(estimate_id, *part) for part in parts])
+    conn.executemany("""INSERT INTO labor_operations (estimate_id, description, category, hours, rate, line_total)
+                        VALUES (?, ?, ?, ?, ?, ?)""", [(estimate_id, *op) for op in operations])
+
+
+def get_operations(estimate_id):
+    conn = get_db_connection()
+    try:
+        return conn.execute("SELECT * FROM labor_operations WHERE estimate_id = ? ORDER BY id", (estimate_id,)).fetchall()
+    finally:
+        conn.close()
+
+
 @app.route("/create", methods=["GET", "POST"])
 def create_estimate():
     if request.method == "POST":
-        customer_name = request.form.get("customer_name", "").strip()
-        phone = request.form.get("phone", "").strip()
-        vin = request.form.get("vin", "").strip().upper()
-        vehicle_year = request.form.get("vehicle_year", "").strip()
-        vehicle_make = request.form.get("vehicle_make", "").strip()
-        vehicle_model = request.form.get("vehicle_model", "").strip()
-        repair_description = request.form.get("repair_description", "").strip()
-        extra_cost_notes = request.form.get("extra_cost_notes", "").strip()
-
         try:
-            labor_hours = float(request.form.get("labor_hours", 0) or 0)
-            labor_rate = float(request.form.get("labor_rate", 0) or 0)
-            extra_costs = float(request.form.get("extra_costs", 0) or 0)
-            tax_rate_percent = float(request.form.get("tax_rate", 0) or 0)
-        except ValueError:
-            flash("Please enter valid numbers for labor, extra costs, and tax rate.", "error")
+            fields = read_customer_vehicle(request.form)
+            values, parts, operations = parse_estimate_form(request.form)
+        except ValueError as error:
+            flash(str(error), "error")
             return redirect(url_for("create_estimate"))
-
-        part_names = request.form.getlist("part_name[]")
-        quantities = request.form.getlist("quantity[]")
-        part_costs = request.form.getlist("part_cost[]")
-
-        parts = []
-        parts_total = 0.0
-
-        for name, qty, cost in zip(part_names, quantities, part_costs):
-            name = name.strip()
-            if not name:
-                continue
-
-            try:
-                quantity = int(qty or 0)
-                part_cost = float(cost or 0)
-            except ValueError:
-                flash("Please enter valid numbers for part quantity and cost.", "error")
-                return redirect(url_for("create_estimate"))
-
-            if quantity <= 0 or part_cost < 0:
-                flash("Part quantity must be greater than 0 and cost cannot be negative.", "error")
-                return redirect(url_for("create_estimate"))
-
-            line_total = quantity * part_cost
-            parts_total += line_total
-            parts.append((name, quantity, part_cost, line_total))
-
-        if not customer_name or not phone or not vehicle_year or not vehicle_make or not vehicle_model or not repair_description:
-            flash("Please fill out all required customer, vehicle, and repair fields.", "error")
-            return redirect(url_for("create_estimate"))
-
-        labor_total = labor_hours * labor_rate
-        subtotal = parts_total + labor_total + extra_costs
-        tax_rate_decimal = tax_rate_percent / 100
-        tax_amount = subtotal * tax_rate_decimal
-        total = subtotal + tax_amount
-        created_at = datetime.now().strftime("%Y-%m-%d %I:%M %p")
-
         conn = get_db_connection()
-        cursor = conn.cursor()
-
-        cursor.execute(
-            "INSERT INTO customers (name, phone) VALUES (?, ?)",
-            (customer_name, phone),
-        )
-        customer_id = cursor.lastrowid
-
-        cursor.execute(
-            "INSERT INTO vehicles (customer_id, vin, year, make, model) VALUES (?, ?, ?, ?, ?)",
-            (customer_id, vin, vehicle_year, vehicle_make, vehicle_model),
-        )
-        vehicle_id = cursor.lastrowid
-
-        cursor.execute(
-            """
-            INSERT INTO estimates (
-                customer_id, vehicle_id, repair_description,
-                labor_hours, labor_rate, extra_costs, extra_cost_notes,
-                tax_rate, parts_total, labor_total, subtotal, tax_amount, total, created_at
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                customer_id,
-                vehicle_id,
-                repair_description,
-                labor_hours,
-                labor_rate,
-                extra_costs,
-                extra_cost_notes,
-                tax_rate_percent,
-                parts_total,
-                labor_total,
-                subtotal,
-                tax_amount,
-                total,
-                created_at,
-            ),
-        )
-        estimate_id = cursor.lastrowid
-
-        for part in parts:
-            cursor.execute(
-                """
-                INSERT INTO parts (estimate_id, part_name, quantity, part_cost, line_total)
-                VALUES (?, ?, ?, ?, ?)
-                """,
-                (estimate_id, part[0], part[1], part[2], part[3]),
-            )
-
-        conn.commit()
-        conn.close()
-
+        try:
+            with conn:
+                customer_id = conn.execute("INSERT INTO customers (name, phone) VALUES (?, ?)", (fields["customer_name"], fields["phone"])).lastrowid
+                vehicle_id = conn.execute("INSERT INTO vehicles (customer_id, vin, year, make, model) VALUES (?, ?, ?, ?, ?)",
+                    (customer_id, fields["vin"], fields["vehicle_year"], fields["vehicle_make"], fields["vehicle_model"])).lastrowid
+                values.update(customer_id=customer_id, vehicle_id=vehicle_id, repair_description=fields["repair_description"],
+                              created_at=datetime.now().strftime("%Y-%m-%d %I:%M %p"))
+                columns = ", ".join(values)
+                placeholders = ", ".join("?" for _ in values)
+                estimate_id = conn.execute(f"INSERT INTO estimates ({columns}) VALUES ({placeholders})", tuple(values.values())).lastrowid
+                save_estimate_lines(conn, estimate_id, parts, operations)
+        finally:
+            conn.close()
         flash("Estimate created successfully.", "success")
         return redirect(url_for("view_estimate", estimate_id=estimate_id))
-
-    return render_template("create_estimate.html")
+    return render_template("create_estimate.html", estimate=None, parts=[], operations=[])
 
 
 @app.route("/estimates")
@@ -1024,197 +1092,41 @@ def estimates():
 
 @app.route("/estimate/<int:estimate_id>")
 def view_estimate(estimate_id):
-    conn = get_db_connection()
-    estimate = conn.execute(
-        """
-        SELECT
-            estimates.*,
-            customers.name AS customer_name,
-            customers.phone,
-            vehicles.vin,
-            vehicles.year,
-            vehicles.make,
-            vehicles.model
-        FROM estimates
-        JOIN customers ON estimates.customer_id = customers.id
-        JOIN vehicles ON estimates.vehicle_id = vehicles.id
-        WHERE estimates.id = ?
-        """,
-        (estimate_id,),
-    ).fetchone()
-
-    parts = conn.execute(
-        "SELECT * FROM parts WHERE estimate_id = ? ORDER BY id",
-        (estimate_id,),
-    ).fetchall()
-    conn.close()
-
+    estimate, parts = get_estimate_and_parts(estimate_id)
     if estimate is None:
         flash("Estimate not found.", "error")
         return redirect(url_for("estimates"))
-
-    return render_template("view_estimate.html", estimate=estimate, parts=parts)
+    return render_template("view_estimate.html", estimate=estimate, parts=parts, operations=get_operations(estimate_id))
 
 
 @app.route("/estimate/<int:estimate_id>/edit", methods=["GET", "POST"])
 def edit_estimate(estimate_id):
-    conn = get_db_connection()
-
-    estimate = conn.execute(
-        """
-        SELECT
-            estimates.*,
-            customers.name AS customer_name,
-            customers.phone,
-            vehicles.vin,
-            vehicles.year,
-            vehicles.make,
-            vehicles.model
-        FROM estimates
-        JOIN customers ON estimates.customer_id = customers.id
-        JOIN vehicles ON estimates.vehicle_id = vehicles.id
-        WHERE estimates.id = ?
-        """,
-        (estimate_id,),
-    ).fetchone()
-
+    estimate, parts = get_estimate_and_parts(estimate_id)
     if estimate is None:
-        conn.close()
         flash("Estimate not found.", "error")
         return redirect(url_for("estimates"))
-
-    parts_from_db = conn.execute(
-        "SELECT * FROM parts WHERE estimate_id = ? ORDER BY id",
-        (estimate_id,),
-    ).fetchall()
-
     if request.method == "POST":
-        customer_name = request.form.get("customer_name", "").strip()
-        phone = request.form.get("phone", "").strip()
-        vin = request.form.get("vin", "").strip().upper()
-        vehicle_year = request.form.get("vehicle_year", "").strip()
-        vehicle_make = request.form.get("vehicle_make", "").strip()
-        vehicle_model = request.form.get("vehicle_model", "").strip()
-        repair_description = request.form.get("repair_description", "").strip()
-        extra_cost_notes = request.form.get("extra_cost_notes", "").strip()
-
         try:
-            labor_hours = float(request.form.get("labor_hours", 0) or 0)
-            labor_rate = float(request.form.get("labor_rate", 0) or 0)
-            extra_costs = float(request.form.get("extra_costs", 0) or 0)
-            tax_rate_percent = float(request.form.get("tax_rate", 0) or 0)
-        except ValueError:
-            conn.close()
-            flash("Please enter valid numbers for labor, extra costs, and tax rate.", "error")
+            fields = read_customer_vehicle(request.form)
+            values, updated_parts, operations = parse_estimate_form(request.form)
+        except ValueError as error:
+            flash(str(error), "error")
             return redirect(url_for("edit_estimate", estimate_id=estimate_id))
-
-        part_names = request.form.getlist("part_name[]")
-        quantities = request.form.getlist("quantity[]")
-        part_costs = request.form.getlist("part_cost[]")
-
-        updated_parts = []
-        parts_total = 0.0
-
-        for name, qty, cost in zip(part_names, quantities, part_costs):
-            name = name.strip()
-
-            if not name:
-                continue
-
-            try:
-                quantity = int(qty or 0)
-                part_cost = float(cost or 0)
-            except ValueError:
-                conn.close()
-                flash("Please enter valid numbers for part quantity and cost.", "error")
-                return redirect(url_for("edit_estimate", estimate_id=estimate_id))
-
-            if quantity <= 0 or part_cost < 0:
-                conn.close()
-                flash("Part quantity must be greater than 0 and cost cannot be negative.", "error")
-                return redirect(url_for("edit_estimate", estimate_id=estimate_id))
-
-            line_total = quantity * part_cost
-            parts_total += line_total
-            updated_parts.append((name, quantity, part_cost, line_total))
-
-        if not customer_name or not phone or not vehicle_year or not vehicle_make or not vehicle_model or not repair_description:
+        conn = get_db_connection()
+        try:
+            with conn:
+                conn.execute("UPDATE customers SET name = ?, phone = ? WHERE id = ?", (fields["customer_name"], fields["phone"], estimate["customer_id"]))
+                conn.execute("UPDATE vehicles SET vin = ?, year = ?, make = ?, model = ? WHERE id = ?",
+                    (fields["vin"], fields["vehicle_year"], fields["vehicle_make"], fields["vehicle_model"], estimate["vehicle_id"]))
+                values.update(repair_description=fields["repair_description"], updated_at=datetime.now().strftime("%Y-%m-%d %I:%M %p"))
+                assignments = ", ".join(f"{key} = ?" for key in values)
+                conn.execute(f"UPDATE estimates SET {assignments} WHERE id = ?", (*values.values(), estimate_id))
+                save_estimate_lines(conn, estimate_id, updated_parts, operations)
+        finally:
             conn.close()
-            flash("Please fill out all required customer, vehicle, and repair fields.", "error")
-            return redirect(url_for("edit_estimate", estimate_id=estimate_id))
-
-        labor_total = labor_hours * labor_rate
-        subtotal = parts_total + labor_total + extra_costs
-        tax_rate_decimal = tax_rate_percent / 100
-        tax_amount = subtotal * tax_rate_decimal
-        total = subtotal + tax_amount
-        updated_at = datetime.now().strftime("%Y-%m-%d %I:%M %p")
-
-        cursor = conn.cursor()
-
-        cursor.execute(
-            "UPDATE customers SET name = ?, phone = ? WHERE id = ?",
-            (customer_name, phone, estimate["customer_id"]),
-        )
-
-        cursor.execute(
-            "UPDATE vehicles SET vin = ?, year = ?, make = ?, model = ? WHERE id = ?",
-            (vin, vehicle_year, vehicle_make, vehicle_model, estimate["vehicle_id"]),
-        )
-
-        cursor.execute(
-            """
-            UPDATE estimates
-            SET repair_description = ?,
-                labor_hours = ?,
-                labor_rate = ?,
-                extra_costs = ?,
-                extra_cost_notes = ?,
-                tax_rate = ?,
-                parts_total = ?,
-                labor_total = ?,
-                subtotal = ?,
-                tax_amount = ?,
-                total = ?,
-                updated_at = ?
-            WHERE id = ?
-            """,
-            (
-                repair_description,
-                labor_hours,
-                labor_rate,
-                extra_costs,
-                extra_cost_notes,
-                tax_rate_percent,
-                parts_total,
-                labor_total,
-                subtotal,
-                tax_amount,
-                total,
-                updated_at,
-                estimate_id,
-            ),
-        )
-
-        cursor.execute("DELETE FROM parts WHERE estimate_id = ?", (estimate_id,))
-
-        for part in updated_parts:
-            cursor.execute(
-                """
-                INSERT INTO parts (estimate_id, part_name, quantity, part_cost, line_total)
-                VALUES (?, ?, ?, ?, ?)
-                """,
-                (estimate_id, part[0], part[1], part[2], part[3]),
-            )
-
-        conn.commit()
-        conn.close()
-
         flash("Estimate updated successfully.", "success")
         return redirect(url_for("view_estimate", estimate_id=estimate_id))
-
-    conn.close()
-    return render_template("edit_estimate.html", estimate=estimate, parts=parts_from_db)
+    return render_template("edit_estimate.html", estimate=estimate, parts=parts, operations=get_operations(estimate_id))
 
 
 @app.route("/api/ai-review/<int:estimate_id>")
@@ -1230,6 +1142,7 @@ def ai_review(estimate_id):
     parts_list = [
         {
             "part_name": part["part_name"],
+            "part_type": part["part_type"],
             "quantity": part["quantity"],
             "part_cost": part["part_cost"],
             "line_total": part["line_total"]
@@ -1238,16 +1151,16 @@ def ai_review(estimate_id):
     ]
 
     estimate_data = {
-        "estimate_id": estimate["id"],
-        "customer_name": estimate["customer_name"],
-        "phone": estimate["phone"],
-        "vin": estimate["vin"],
         "vehicle": f'{estimate["year"]} {estimate["make"]} {estimate["model"]}',
         "repair_description": estimate["repair_description"],
         "parts": parts_list,
         "parts_total": estimate["parts_total"],
         "labor_hours": estimate["labor_hours"],
-        "labor_rate": estimate["labor_rate"],
+        "labor_weighted_average_rate": estimate["labor_rate"],
+        "labor_operations": [{k: op[k] for k in ("description", "category", "hours", "rate", "line_total")} for op in get_operations(estimate_id)],
+        "materials_total": estimate["materials_total"],
+        "taxable_subtotal": estimate["taxable_subtotal"],
+        "taxable_categories": [key for key in TAX_CATEGORIES if estimate[f"tax_{key}"]],
         "labor_total": estimate["labor_total"],
         "extra_costs": estimate["extra_costs"],
         "extra_cost_notes": estimate["extra_cost_notes"],
@@ -1268,10 +1181,12 @@ def ai_review(estimate_id):
 
     try:
         prompt = f"""
-You are an automotive estimate review assistant for a student Flask repair-estimate project.
+You are an automotive estimate review assistant helping a repair shop.
 
 Review this estimate for reasonableness. Do not claim exact OEM/dealer pricing and do not say the customer is definitely getting ripped off. Give a practical review based on the vehicle type, labor rate, labor hours, parts total, extra costs, tax, and final total.
 
+Review itemized labor operations, part classifications, and selected taxable categories. Paint materials are not technician labor; do not double-count them. Do not assert tax compliance or verified market pricing. Do not treat suggested prices or labor times as verified market data. Flag possible safety-related operations for verification against the vehicle-specific manufacturer procedure.
+Use simple Markdown headings and bullet lists, without tables or code blocks.
 Return a short structured review with these sections:
 1. Overall review level: Low, Medium, or High
 2. What looks reasonable

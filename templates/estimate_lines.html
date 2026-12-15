@@ -1,0 +1,48 @@
+<section class="card form-section">
+  <h3><span class="step-number">04</span> Parts</h3>
+  <p class="muted line-help">Classify parts and enter your quoted unit costs. AI suggestions remain unverified until reviewed.</p>
+  <div id="parts-container" class="line-container">
+    {% for part in parts or [none] %}
+    <div class="part-row line-card">
+      <label class="line-name">Part name<input name="part_name[]" value="{{ part.part_name if part else '' }}" placeholder="e.g. Front bumper cover"></label>
+      <label>Classification<select name="part_type[]">{% for kind in part_types %}<option {% if part and part.part_type == kind %}selected{% endif %}>{{ kind }}</option>{% endfor %}</select></label>
+      <label>Quantity<input type="number" name="quantity[]" value="{{ part.quantity if part else 1 }}" min="1" max="10000" step="1" required></label>
+      <label>Unit cost ($)<input type="number" name="part_cost[]" value="{{ part.part_cost if part else '' }}" step="0.01" min="0" max="100000000" placeholder="0.00"></label>
+      <div class="line-end"><span>Line total <strong data-line-total>$0.00</strong></span><button type="button" class="remove-part-btn" onclick="removePart(this)">Remove</button></div>
+    </div>
+    {% endfor %}
+  </div>
+  <button type="button" class="button secondary" onclick="addPart()">+ Add Another Part</button>
+</section>
+<section class="card form-section">
+  <h3><span class="step-number">05</span> Labor &amp; Paint Materials</h3>
+  <p class="muted line-help">Choose a category to use its default shop rate. Change the rate when necessary. Paint materials are billed separately from technician labor.</p>
+  <div class="rate-strip">{% for category, rate in labor_rates.items() if category != 'General / other' %}<span>{{ category }} <strong>{{ money(rate) }}/hr</strong></span>{% endfor %}</div>
+  <div id="operations-container" class="line-container">
+    {% for op in operations %}
+    <div class="operation-row line-card">
+      <label class="line-name">Repair operation<input name="operation_description[]" value="{{ op.description }}" placeholder="e.g. Remove and install bumper"></label>
+      <label>Category<select name="operation_category[]">{% for category in labor_rates %}<option {% if op.category == category %}selected{% endif %}>{{ category }}</option>{% endfor %}</select></label>
+      <label>Hours<input type="number" name="operation_hours[]" value="{{ op.hours }}" min="0" max="10000" step="0.01" required></label>
+      <label>Rate ($/hr)<input type="number" name="operation_rate[]" value="{{ op.rate }}" min="0" max="100000000" step="0.01" required></label>
+      <div class="line-end"><span>Line total <strong data-line-total>$0.00</strong></span><button type="button" class="remove-part-btn" onclick="removeOperation(this)">Remove</button></div>
+    </div>
+    {% endfor %}
+  </div>
+  <button type="button" class="button secondary" onclick="addOperation()">+ Add Labor / Materials</button>
+</section>
+<section class="card form-section">
+  <h3><span class="step-number">06</span> Extra Costs &amp; Tax</h3>
+  <div class="form-grid two">
+    <label>Extra costs ($)<input type="number" name="extra_costs" value="{{ estimate.extra_costs if estimate else 0 }}" min="0" max="100000000" step="0.01"></label>
+    <label>Extra cost notes<input name="extra_cost_notes" value="{{ estimate.extra_cost_notes or '' if estimate else '' }}" placeholder="e.g. Disposal fee, sublet service"></label>
+    <label>Tax rate (%)<input type="number" name="tax_rate" value="{{ estimate.tax_rate if estimate else 6 }}" min="0" max="100" step="0.01"></label>
+  </div>
+  <fieldset class="tax-options"><legend>Apply tax to</legend>
+    {% for key, label in [('parts','Parts'),('labor','Technician labor'),('materials','Paint materials'),('extra','Extra costs')] %}
+    <label><input type="checkbox" name="tax_{{ key }}" value="1" {% if (estimate and estimate['tax_' ~ key]) or (not estimate and key == 'parts') %}checked{% endif %}>{{ label }}</label>
+    {% endfor %}
+  </fieldset>
+  <p class="muted line-help">New estimates start with parts selected; confirm which charges are taxable for each job. Existing estimates retain their previous tax treatment. This setting is not a tax compliance determination.</p>
+</section>
+<script id="estimate-config" type="application/json">{{ {'rates': labor_rates, 'partTypes': part_types}|tojson }}</script>

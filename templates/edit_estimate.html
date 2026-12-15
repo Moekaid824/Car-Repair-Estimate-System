@@ -1,15 +1,20 @@
-{% extends "base.html" %} {% block content %}
+{% extends "base.html" %}
+{% block title %}Edit Estimate{% endblock %}
+{% block content %}
 <section class="page-header">
+  <p class="eyebrow">ESTIMATE BUILDER</p>
   <h2>Edit Estimate #{{ estimate.id }}</h2>
   <p>Update the repair estimate information below.</p>
 </section>
 
 <form
-  class="card estimate-form"
+  class="estimate-form builder-layout"
   method="POST"
   action="{{ url_for('edit_estimate', estimate_id=estimate.id) }}"
 >
-  <h3>Customer Information</h3>
+  <div class="builder-fields">
+  <section class="card form-section">
+  <h3><span class="step-number">01</span> Customer Information</h3>
 
   <div class="form-grid two">
     <div>
@@ -35,7 +40,9 @@
     </div>
   </div>
 
-  <h3>Vehicle Information</h3>
+  </section>
+  <section class="card form-section">
+  <h3><span class="step-number">02</span> Vehicle Information</h3>
   <div class="vin-box">
     <label>VIN Decoder</label>
 
@@ -89,6 +96,9 @@
     </div>
   </div>
 
+  </section>
+  <section class="card form-section">
+  <h3><span class="step-number">03</span> Repair Details</h3>
   <div>
     <label>
   Repair Description
@@ -102,124 +112,17 @@
 
   <p id="description-ai-message" class="description-ai-message"></p>
 </div>
-
-  <h3>Parts</h3>
-
-  <div id="parts-container">
-    {% if parts %} {% for part in parts %}
-    <div class="part-row">
-      <input
-        type="text"
-        name="part_name[]"
-        value="{{ part.part_name }}"
-        placeholder="Part name"
-      />
-
-      <input
-        type="number"
-        name="quantity[]"
-        value="{{ part.quantity }}"
-        min="1"
-      />
-
-      <input
-        type="number"
-        name="part_cost[]"
-        value="{{ part.part_cost }}"
-        placeholder="Part cost ($)"
-        step="0.01"
-        min="0"
-      />
-
-      {% if loop.first %}
-      <div class="remove-placeholder"></div>
-      {% else %}
-      <button type="button" class="remove-part-btn" onclick="removePart(this)">
-        Remove
-      </button>
-      {% endif %}
-    </div>
-    {% endfor %} {% else %}
-    <div class="part-row">
-      <input type="text" name="part_name[]" placeholder="Part name" />
-      <input type="number" name="quantity[]" value="1" min="1" />
-      <input
-        type="number"
-        name="part_cost[]"
-        placeholder="Part cost ($)"
-        step="0.01"
-        min="0"
-      />
-
-      <div class="remove-placeholder"></div>
-    </div>
-    {% endif %}
   </div>
 
-  <button type="button" class="button secondary" onclick="addPart()">
-    + Add Another Part
-  </button>
-
-  <h3>Labor and Extra Costs</h3>
-
-  <div class="form-grid three">
-    <div>
-      <label>Labor Hours</label>
-      <input
-        type="number"
-        name="labor_hours"
-        value="{{ estimate.labor_hours }}"
-        step="0.1"
-        min="0"
-      />
-    </div>
-
-    <div>
-      <label>Labor Rate ($ per hour)</label>
-      <input
-        type="number"
-        name="labor_rate"
-        value="{{ estimate.labor_rate }}"
-        step="0.01"
-        min="0"
-      />
-    </div>
-
-    <div>
-      <label>Tax Rate (%)</label>
-      <input
-        type="number"
-        name="tax_rate"
-        value="{{ estimate.tax_rate }}"
-        step="0.01"
-        min="0"
-      />
-    </div>
+  </section>
+  {% include "estimate_lines.html" %}
   </div>
-
-  <div class="form-grid two">
-    <div>
-      <label>Extra Costs ($)</label>
-      <input
-        type="number"
-        name="extra_costs"
-        value="{{ estimate.extra_costs }}"
-        step="0.01"
-        min="0"
-      />
-    </div>
-
-    <div>
-      <label>Extra Cost Notes</label>
-      <input
-        type="text"
-        name="extra_cost_notes"
-        value="{{ estimate.extra_cost_notes }}"
-        placeholder="Paint, welding, frame repair, diagnostic fee, etc."
-      />
-    </div>
-  </div>
-
+  <aside class="builder-summary">
+  <section class="card summary-card">
+    <p class="eyebrow">LIVE PREVIEW</p>
+    <h3>Estimate summary</h3>
+    <dl class="summary-list"><div><dt>Parts</dt><dd data-total="parts">$0.00</dd></div><div><dt>Labor</dt><dd data-total="labor">$0.00</dd></div><div><dt>Paint materials</dt><dd data-total="materials">$0.00</dd></div><div><dt>Extra costs</dt><dd data-total="extra">$0.00</dd></div><div><dt>Subtotal</dt><dd data-total="subtotal">$0.00</dd></div><div><dt>Taxable subtotal</dt><dd data-total="taxable">$0.00</dd></div><div><dt>Tax</dt><dd data-total="tax">$0.00</dd></div><div class="summary-total"><dt>Estimated total</dt><dd data-total="total" aria-live="polite">$0.00</dd></div></dl>
+    <p class="muted summary-note">Each line is rounded to cents. Tax applies only to selected categories. Review before saving.</p>
   <div class="button-row">
     <button type="submit" class="button">Save Changes</button>
 
@@ -230,33 +133,11 @@
       Cancel
     </a>
   </div>
+  </section>
+  </aside>
 </form>
 
 <script>
-  function addPart() {
-    const container = document.getElementById("parts-container");
-
-    const row = document.createElement("div");
-    row.className = "part-row";
-
-    row.innerHTML = `
-        <input type="text" name="part_name[]" placeholder="Part name">
-        <input type="number" name="quantity[]" value="1" min="1">
-        <input type="number" name="part_cost[]" placeholder="Part cost ($)" step="0.01" min="0">
-
-        <button type="button" class="remove-part-btn" onclick="removePart(this)">
-            Remove
-        </button>
-    `;
-
-    container.appendChild(row);
-  }
-
-  function removePart(button) {
-    const row = button.closest(".part-row");
-    row.remove();
-  }
-
   function decodeVin() {
     const vinInput = document.getElementById("vin");
     const message = document.getElementById("vin-message");
