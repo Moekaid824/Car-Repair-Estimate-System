@@ -18,3 +18,5 @@ backups/
 *.pem
 *.zip
 .pytest_cache/
+
+*.zip
