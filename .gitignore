@@ -1,16 +1,20 @@
-# Python cache files
 __pycache__/
-*.pyc
-
-# Virtual environment folders
-venv/
+*.py[cod]
 .venv/
-
-# Local database file
-database.db
-
-# Environment / secret files
-.env
-
-# VS Code settings
+venv/
 .vscode/
+.env
+.env.*
+!.env.example
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.sqlite3-*
+instance/
+backups/
+*.key
+*.pem
+*.zip
+.pytest_cache/

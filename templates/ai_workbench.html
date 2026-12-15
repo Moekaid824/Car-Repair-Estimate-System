@@ -3,7 +3,7 @@
   <div class="photo-panel accuracy-panel">
     <h4>Vehicle &amp; estimate accuracy</h4>
     <p class="ai-note">Use Decode VIN above when available. A priced AI draft checks the supplied VIN against year, make and model. Without a VIN, manually confirm the vehicle. The decoder does not confirm parts fitment.</p>
-    <div class="accuracy-fields"><label for="vehicle-configuration">Trim / configuration (optional)<input id="vehicle-configuration" value="{{ selected_vehicle.trim if selected_vehicle is defined and selected_vehicle and not parent else '' }}" placeholder="e.g. Platinum MAX, LED headlamps"></label>
+    <div class="accuracy-fields"><label for="vehicle-configuration">Trim / configuration (optional)<input id="vehicle-configuration" value="{{ selected_vehicle.trim if selected_vehicle is defined and selected_vehicle and not parent else '' }}"></label>
     <label for="parts-preference">Parts pricing preference<select id="parts-preference">{% for kind in part_types %}<option {% if kind == "Aftermarket CAPA" %}selected{% endif %}>{{ kind }}</option>{% endfor %}</select></label></div>
     <label class="photo-consent"><input id="vehicle-confirmed" type="checkbox"> I verified the year, make, model and relevant configuration.</label>
     <p class="ai-note">Parts preference is a budget assumption only; verify actual classification and fitment. Confirmation is required for a priced Gemini draft. Changing vehicle details resets confirmation. Review any photo identity warning first.</p>
@@ -12,9 +12,27 @@
     <label for="damage-photos">Damage photos (optional)</label>
     <input id="damage-photos" type="file" accept="image/jpeg,image/png,image/webp" multiple>
     <p class="ai-note">Up to 3 photos, 4 MB each. Crop out faces, plates, VINs and personal information. Photos are sent to Google Gemini when you analyze them; the application does not save the photos. If enabled in AI settings, cleaned analysis results may be cached locally for up to 24 hours.</p>
-    <label for="photo-side">Observed vehicle side (confirm from the vehicle, not the picture)</label>
-    <select id="photo-side"><option value="">Choose the observed side</option><option value="left">Vehicle left / driver side (US)</option><option value="right">Vehicle right / passenger side (US)</option><option value="both">Both sides shown / confirmed</option><option value="unknown">Unknown / side-neutral findings only</option></select>
-    <p class="ai-note">Left and right are from the seated driver's perspective, looking forward. If photos are mirrored, use the actual vehicle side.</p>
+    <label for="photo-side">Observed damage location (confirm from the vehicle, not the picture)</label>
+    <select id="photo-side">
+      <option value="">Choose the observed damage location</option>
+      <optgroup label="Front damage">
+        <option value="front_left">Front left / driver side (US)</option>
+        <option value="front_center">Front middle / center</option>
+        <option value="front_right">Front right / passenger side (US)</option>
+      </optgroup>
+      <optgroup label="Rear damage">
+        <option value="rear_left">Rear left / driver side (US)</option>
+        <option value="rear_center">Rear middle / center</option>
+        <option value="rear_right">Rear right / passenger side (US)</option>
+      </optgroup>
+      <optgroup label="Side or multiple areas">
+        <option value="left">Vehicle left / driver side (US)</option>
+        <option value="right">Vehicle right / passenger side (US)</option>
+        <option value="both">Both sides shown / confirmed</option>
+        <option value="unknown">Unknown / side-neutral findings only</option>
+      </optgroup>
+    </select>
+    <p class="ai-note">Left and right are from the seated driver's perspective, looking forward. If photos are mirrored, use the actual vehicle side. Middle/center views may show both sides; verify any side-specific findings. Select the primary damage location, or both sides for multiple confirmed sides.</p>
     <div id="photo-thumbnails" class="photo-thumbnails"></div>
     <label class="photo-consent"><input id="photo-consent" type="checkbox"> I have permission to send these photos to Gemini.</label>
     <button class="button secondary" type="button" id="analyze-photos">Analyze Damage Photos</button>

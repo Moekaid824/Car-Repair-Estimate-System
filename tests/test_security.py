@@ -29,6 +29,24 @@ class SecurityTests(unittest.TestCase):
         with (client or self.client).session_transaction() as s: return s['request_csrf']
     def login(self,name='admin',client=None):
         client=client or self.client;client.get('/login');return client.post('/login',data={'username':name,'password':name+'-password-123','_request_csrf':self.token(client)})
+    def test_six_character_password_policy(self):
+        from security import create_employee, reset_password, password_hash
+        from werkzeug.security import check_password_hash
+        with closing(self.db()) as c,c:
+            for role in ('admin','staff'):
+                with self.assertRaises(ValueError):
+                    create_employee(c,'short-'+role,'Short', 'abc12',role)
+                uid=create_employee(c,'six-'+role,'Six', 'abc123',role)
+                stored=c.execute('SELECT password_hash FROM employees WHERE id=?',(uid,)).fetchone()[0]
+                self.assertTrue(check_password_hash(stored,'abc123'))
+                with self.assertRaises(ValueError): reset_password(c,uid,'12345')
+                reset_password(c,uid,'xyz789')
+                stored=c.execute('SELECT password_hash FROM employees WHERE id=?',(uid,)).fetchone()[0]
+                self.assertTrue(check_password_hash(stored,'xyz789'))
+        self.client.get('/login')
+        self.assertEqual(self.client.post('/login',data={'username':'six-admin','password':'xyz789','_request_csrf':self.token()}).status_code,302)
+        self.assertEqual(self.client.get('/admin').status_code,200)
+        with self.assertRaises(ValueError): password_hash('a'*129)
     def test_guest_denied(self):
         self.assertEqual(self.client.get('/').status_code,302);self.assertEqual(self.client.post('/api/check').status_code,401)
     def test_login_csrf_and_logout(self):

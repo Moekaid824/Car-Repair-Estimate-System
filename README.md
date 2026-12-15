@@ -1,95 +1,46 @@
 # Car Repair Estimate System
 
-This is a Flask web application for creating professional car repair estimates. The system allows a repair shop to enter customer information, vehicle information, repair descriptions, parts, labor, extra costs, tax, and final totals. It also includes VIN decoding and AI-assisted tools to help create and review estimates faster.
+A full-stack Python/Flask automotive repair estimating and shop-management application. Designed around a repair-shop workflow, from vehicle intake and technician-reviewed AI estimates to authorization, invoicing and payment records.
 
-# Features
+## Features
 
-- Home page with repair shop information
-- Create repair estimate form
-- Save customer name and phone number
-- Save vehicle year, make, model, and VIN
-- Automatic phone number formatting
-- VIN decoder using the free NHTSA vPIC API
-- Add multiple parts to an estimate
-- AI repair description helper
-- AI auto-fill estimate fields for parts, labor, tax, and extra costs
-- Calculate parts total, labor total, subtotal, tax, and final total
-- Save estimates to a SQLite database
-- View saved estimates
-- Edit and update existing estimates
-- Show created date and last updated date
-- AI estimate review assistant
-- Print estimate button
-- Delete estimate button
+- Customer and vehicle profiles, VIN decoding via NHTSA vPIC, reusable repair history and linked supplements.
+- Gemini-assisted damage photo analysis, structured component inspection, editable repair descriptions, itemized estimates, evidence review and configurable economy/advanced modes.
+- Separate mechanical, body, paint and materials rates; parts classifications, documented price and labor references, configurable tax categories, live totals.
+- PDF estimates and invoices, authorization records, immutable issued invoice snapshots, partial payment records, balances and reports.
+- Administrator and staff access, scrypt password hashes, session expiry and revocation, CSRF tokens, login throttling, local activity log and consistent SQLite backups.
+- Responsive web interface with Times New Roman typography. PDF exports use locally installed Times New Roman when available, otherwise standard Times fonts.
 
-# Tools Used
+AI results are draft suggestions, not verified supplier quotes, manufacturer labor-guide times, or safety determinations. Payments are recorded, not processed. Authorization records are not an electronic-signature service. No live supplier pricing integration is included.
 
-- Python
-- Flask
-- SQLite
-- HTML
-- CSS
-- JavaScript
-- OpenAI API
-- NHTSA vPIC API
+## Technology
 
-# How to Run
+Python, Flask, SQLite, HTML/Jinja, CSS, JavaScript, Google Gemini API, NHTSA vPIC, Pillow, ReportLab, Waitress, Git/GitHub.
 
-1. Open the project folder in VS Code.
-2. Open the terminal.
-3. Install the required packages:
+## Local Windows setup
 
-pip install -r requirements.txt
-
-If that does not work, try:
-
-python -m pip install flask
-
-or on Windows:
-
-py -m pip install -r requirements.txt
-
-4. Run the program:
-
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python manage.py create-admin
 python app.py
+```
 
-or:
+Open http://127.0.0.1:5000 and sign in using the administrator account you created. Passwords are entered through a hidden terminal prompt and must be at least 6 characters (maximum 128). Use a longer unique password for real customer data. If activation is blocked, use `.\.venv\Scripts\python.exe` instead of `python` for every command. The app uses a local SQLite file by default. Gemini is optional: configure `GEMINI_API_KEY` in your environment or local `.env` using `.env.example` as a reference. Do not commit credentials or customer databases. AI Settings controls the active model; the default is Gemini 2.5 Flash for a new configuration.
 
-py app.py
+## Tests
 
-5. Open this link in your browser:
+```powershell
+python -m unittest discover -s tests -v
+```
 
-http://127.0.0.1:5000
+Tests use disposable data, not the shop database. No live AI calls are required. See [Phase 7 deployment guide](PHASE-7.md) for access control, backup, recovery and private multi-device setup.
 
-6. Stop the App
+## Portfolio demonstration
 
-To stop the Flask server, go back to the terminal and press:
+Use fictional customers and sample vehicle details. Show the dashboard, AI damage workbench, itemized estimate, invoice, and administrator page. Do not publish credentials, real customers, invoice details, VINs or private server URLs. A private repository link is not viewable by people without access.
 
-CTRL + C
+## Current scope
 
-# Example Use Case
-
-A customer brings in a vehicle with front-end damage. The shop employee enters the customer's information, vehicle information, repair description, parts, labor hours, labor rate, extra costs, and tax rate. The system calculates the subtotal, tax, and final total, then displays a completed repair estimate.
-
-The user can also use the VIN decoder to auto-fill vehicle information, use AI to improve the repair description, use AI to auto-fill estimate fields, and use the AI estimate review assistant to review the final estimate before printing.
-
-# Formulas Explained
-
-- Parts Total = Quantity × Part Cost
-- Labor Total = Labor Hours × Labor Rate
-- Subtotal = Parts Total + Labor Total + Extra Costs
-- Tax Amount = Subtotal × Tax Rate
-- Final Total = Subtotal + Tax Amount
-
-# AI Feature Note
-
-The AI-generated parts, labor, prices, and review results are rough suggestions. They should be reviewed by the user before saving or approving the estimate. The AI tools do not guarantee exact OEM, aftermarket, dealer, or insurance pricing.
-
-# Future Improvements
-
-- Add user login for different repair shop employees
-- Add customer search
-- Export estimates as PDF files
-- Add full shop address and invoice numbers
-- Connect to a real repair pricing database for more accurate OEM and aftermarket part prices
-- Add email support to send estimates to customers
+Local/private-network application, not a publicly hosted or independently audited production system. Before handling real customer information, verify access, encrypted storage, backups, tax treatment, customer authorization requirements and data-sharing permissions for AI use. The host must remain online for remote users.

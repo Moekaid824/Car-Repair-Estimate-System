@@ -106,13 +106,28 @@ def apply_history(conn, plan, vin, vehicle):
     return reused
 
 
+# Observed photo region: corner choices retain the same lateral safeguards as side views.
+# Centered end views do not establish a single lateral side; both may be visible.
+PHOTO_LOCATIONS = {
+    'front_left': ('left', 'Front-left corner (vehicle driver side in the US). Prioritize front and left-front components.'),
+    'front_center': ('both', 'Front middle / centered front view. Prioritize the hood, grille, front bumper and lighting. The front view may show both sides; label a side only when the orientation and evidence are clear.'),
+    'front_right': ('right', 'Front-right corner (vehicle passenger side in the US). Prioritize front and right-front components.'),
+    'rear_left': ('left', 'Rear-left corner (vehicle driver side in the US). Prioritize the left rear quarter panel, rear lamps, bumper, trunk/liftgate, fuel door, rear glass, wheel opening and adjacent gaps.'),
+    'rear_center': ('both', 'Rear middle / centered rear view. Prioritize the rear bumper, trunk/liftgate, rear body panel, rear lamps, rear glass and mounts. Both sides may be visible; label a side only when orientation and evidence are clear.'),
+    'rear_right': ('right', 'Rear-right corner (vehicle passenger side in the US). Prioritize the right rear quarter panel, rear lamps, bumper, trunk/liftgate, rear glass, wheel opening and adjacent gaps.'),
+    'left': ('left', 'Vehicle left / driver side (US).'),
+    'right': ('right', 'Vehicle right / passenger side (US).'),
+    'both': ('both', 'Both vehicle sides or multiple confirmed regions.'),
+    'unknown': ('unknown', 'Unknown orientation; use side-neutral visible findings only.'),
+}
+
 # Phase 4.6.1: do not let an image-viewer left/right reversal silently enter repair notes.
 def _side_words(value):
     value = str(value or '').lower()
     # Vehicle direction words only; avoid matching 'left' as a verb where possible.
     result = set()
-    if re.search(r"\b(?:left(?:[- ](?:front|rear|side|hand|headlight|fender|mirror|door|wheel|liner|bumper|lamp|quarter|rocker|suspension|hood|section|quadrant|edge|area|rail|apron))|(?:front|rear)[- ]left|driver(?:['’]s|[- ]side| side))\b", value): result.add('left')
-    if re.search(r"\b(?:right(?:[- ](?:front|rear|side|hand|headlight|fender|mirror|door|wheel|liner|bumper|lamp|quarter|rocker|suspension|hood|section|quadrant|edge|area|rail|apron))|(?:front|rear)[- ]right|passenger(?:['’]s|[- ]side| side))\b", value): result.add('right')
+    if re.search(r"\b(?:left(?:[- ](?:front|rear|side|hand|headlight|tail[- ]?light|tail[- ]?lamp|fender|mirror|door|wheel|liner|bumper|lamp|quarter|rocker|suspension|hood|section|quadrant|edge|area|rail|apron|fuel[- ]?(?:door|filler)|trunk|liftgate|exhaust))|(?:front|rear)[- ]left|driver(?:['’]s|[- ]side| side))\b", value): result.add('left')
+    if re.search(r"\b(?:right(?:[- ](?:front|rear|side|hand|headlight|tail[- ]?light|tail[- ]?lamp|fender|mirror|door|wheel|liner|bumper|lamp|quarter|rocker|suspension|hood|section|quadrant|edge|area|rail|apron|fuel[- ]?(?:door|filler)|trunk|liftgate|exhaust))|(?:front|rear)[- ]right|passenger(?:['’]s|[- ]side| side))\b", value): result.add('right')
     return result
 
 
@@ -122,8 +137,9 @@ def description_side_conflicts(original, revised):
 
 
 def photo_side_conflicts(analysis, side):
-    if side == 'both': return []
-    prohibited = {'left','right'} - ({side} if side in ('left','right') else set())
+    anchor = PHOTO_LOCATIONS.get(side, ('unknown', ''))[0]
+    if anchor == 'both': return []
+    prohibited = {'left','right'} - ({anchor} if anchor in ('left','right') else set())
     conflicts = []
     for row in analysis.get('components', []):
         if row.get('status') != 'visible damage': continue
