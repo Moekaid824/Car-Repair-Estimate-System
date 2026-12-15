@@ -16,7 +16,7 @@ DB_PATH = Path(__file__).with_name("database.db")
 load_dotenv()
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
 VEHICLE_DATABASES_API_KEY = os.getenv("VEHICLE_DATABASES_API_KEY")
 
 
