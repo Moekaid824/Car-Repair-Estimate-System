@@ -12,14 +12,18 @@
     <label for="damage-photos">Damage photos (optional)</label>
     <input id="damage-photos" type="file" accept="image/jpeg,image/png,image/webp" multiple>
     <p class="ai-note">Up to 3 photos, 4 MB each. Crop out faces, plates, VINs and personal information. Photos are sent to Google Gemini when you analyze them; the application does not save the photos.</p>
+    <label for="photo-side">Observed vehicle side (confirm from the vehicle, not the picture)</label>
+    <select id="photo-side"><option value="">Choose the observed side</option><option value="left">Vehicle left / driver side (US)</option><option value="right">Vehicle right / passenger side (US)</option><option value="both">Both sides shown / confirmed</option><option value="unknown">Unknown / side-neutral findings only</option></select>
+    <p class="ai-note">Left and right are from the seated driver's perspective, looking forward. If photos are mirrored, use the actual vehicle side.</p>
     <div id="photo-thumbnails" class="photo-thumbnails"></div>
     <label class="photo-consent"><input id="photo-consent" type="checkbox"> I have permission to send these photos to Gemini.</label>
     <button class="button secondary" type="button" id="analyze-photos">Analyze Damage Photos</button>
     <p id="photo-status" role="status" class="ai-note"></p>
     <div id="photo-result" class="draft-panel" hidden></div>
-    <button class="button secondary" type="button" id="apply-photo-notes" hidden>Append visible damage to description</button>
+    <button class="button secondary" type="button" id="apply-photo-notes" hidden>Add concise photo findings to description</button>
+    <p id="approved-evidence-status" class="ai-note" role="status"></p><button type="button" class="button secondary" id="clear-approved-evidence" hidden>Detach photo checklist</button><button type="button" class="button secondary" id="restore-approved-evidence" hidden>Restore reviewed photo checklist</button>
   </div>
-  <div class="photo-panel"><h4>Three-stage AI estimate review</h4><p class="ai-note">1. Component inspection &amp; evidence → 2. Itemized estimate → 3. Independent quality checks. Multiple API calls may take longer and use more quota. No extra charges are applied automatically.</p><label class="photo-consent"><input type="checkbox" id="reuse-history"> Reuse matching prior documented prices and labor times for this exact VIN (optional).</label><p class="ai-note">Historical references are local, not current supplier quotes. Match requires the same vehicle, line description and classification or labor category. Reconfirm before billing.</p></div>
+  <div class="photo-panel"><h4>Three-stage AI estimate review</h4><p class="ai-note">1. Component inspection &amp; evidence → 2. Itemized estimate → 3. Independent quality checks. Reviewed photo findings can be reused for stage 1 without another API call. Multiple API calls may take longer and use more quota. No extra charges are applied automatically.</p><label class="photo-consent"><input type="checkbox" id="reuse-history"> Reuse matching prior documented prices and labor times for this exact VIN (optional).</label><p class="ai-note">Historical references are local, not current supplier quotes. Match requires the same vehicle, line description and classification or labor category. Reconfirm before billing.</p></div>
   <div class="button-row ai-action-row">
     <button class="button" type="button" id="generate-ai-plan">Auto Fill Estimate With AI</button>
     <button class="button secondary" type="button" id="lookup-database">Find Database Reference</button>

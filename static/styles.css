@@ -14,3 +14,11 @@
 .accuracy-panel h4{margin:0 0 8px}.accuracy-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px;margin:10px 0}.accuracy-fields input,.accuracy-fields select{width:100%;min-width:0;margin-top:5px}.quote-details{grid-column:1/-1;border-top:1px solid var(--line);padding-top:8px;min-width:0}.quote-details summary{cursor:pointer;font-size:12px;font-weight:600;color:#165c60}.supplier-links{font-size:13px;margin:10px 0 12px;overflow-wrap:anywhere}.supplier-links a{color:#165c60}.ai-workbench [hidden]{display:none!important}.accuracy-fields label{min-width:0}
 
 .draft-choice{display:flex;align-items:flex-start;gap:8px;font-weight:400;margin:3px 0}.draft-choice input[type=checkbox]{width:16px;height:16px;flex:none;margin:3px 0 0;accent-color:#168575}
+
+/* Phase 4.6.1 — readable repair notes and consistent controls. */
+textarea[name="repair_description"]{min-height:230px;line-height:1.7;font:inherit;font-size:14px;padding:14px 15px;}
+.repair-note-preview{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75;background:#f8fafb;border:1px solid var(--line);border-radius:8px;padding:14px;margin:12px 0;}
+.description-box{line-height:1.75;}
+.description-ai-helper{margin:12px 0 18px;}
+.accuracy-fields select,#photo-side{display:block;width:100%;min-width:0;border:1px solid #c9d5df;border-radius:8px;padding:10px 11px;background:white;color:var(--ink);font:inherit;font-size:14px;line-height:1.5;}
+#photo-side{margin:6px 0 10px;}
