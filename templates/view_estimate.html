@@ -35,6 +35,9 @@
     </button>
   </div>
 
+  <section class="detail-panel no-print status-panel"><div class="section-heading"><div><h3>Estimate status</h3><p>Track the shop workflow. This is an internal record, not a signed customer authorization.</p></div>{% set e = estimate %}{% include 'status_badge.html' %}</div>
+<form method="POST" action="{{ url_for('change_estimate_status',estimate_id=estimate.id) }}" class="status-form"><input type="hidden" name="csrf" value="{{ profile_csrf() }}"><label>Status<select name="status">{% for status in estimate_statuses %}<option value="{{ status }}" {% if estimate.status == status %}selected{% endif %}>{{ status }}</option>{% endfor %}</select></label><label>Internal note (optional)<input name="note" maxlength="500" placeholder="Approval reference or workflow update"></label><button type="submit" class="button secondary">Update status</button></form>
+<details class="status-history"><summary>Status history ({{ status_history|length }})</summary>{% for item in status_history %}<div><strong>{{ item.status }}</strong> <span class="muted">{{ item.changed_at }}</span>{% if item.note %}<p>{{ item.note }}</p>{% endif %}</div>{% endfor %}</details></section>
   <div class="assistant-box no-print">
     <div class="assistant-header">
       <div>
@@ -64,7 +67,7 @@
 
   {% if supplements %}<section class="detail-panel no-print"><h3>Linked supplements</h3>{% for item in supplements %}<p><a href="{{ url_for('view_estimate', estimate_id=item.id) }}">Supplement #{{ item.id }}</a> — {{ money(item.total) }}</p>{% endfor %}<p><strong>Original + supplements: {{ money(estimate.total + (supplements|sum(attribute='total'))) }}</strong></p></section>{% endif %}
   <div class="estimate-grid">
-    <section class="detail-panel"><h3>Customer Information</h3><p><strong>{{ estimate.customer_name }}</strong></p><p>{{ estimate.phone }}</p></section>
+    <section class="detail-panel"><h3>Customer Information</h3><p><strong>{{ estimate.customer_name }}</strong></p><p>{{ estimate.phone }}</p><a class="text-link no-print" href="{{ url_for('customer_detail',customer_id=estimate.customer_id) }}">View customer profile →</a></section>
     <section class="detail-panel"><h3>Vehicle Information</h3><p><strong>{{ estimate.year }} {{ estimate.make }} {{ estimate.model }}</strong></p><p>VIN: {{ estimate.vin or "Not provided" }}</p></section>
   </div>
   <section class="detail-section"><h3>Repair Description</h3><div class="description-box">{{ estimate.repair_description }}</div></section>

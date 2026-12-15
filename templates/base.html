@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{% block title %}Repair Estimate System{% endblock %} | Moe's Auto Repair</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}?v=470" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}?v=500" />
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to content</a>
@@ -18,19 +18,20 @@
       <a href="{{ url_for('index') }}" {% if request.endpoint == 'index' %}class="active" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg> Dashboard</a>
       <a href="{{ url_for('create_estimate') }}" {% if request.endpoint == 'create_estimate' %}class="active" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> New estimate</a>
       <a href="{{ url_for('estimates') }}" {% if request.endpoint in ['estimates','view_estimate','edit_estimate'] %}class="active"{% endif %} {% if request.endpoint == 'estimates' %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7"/></svg> Saved estimates</a>
+      <a href="{{ url_for('customers') }}" {% if request.endpoint in ['customers','customer_detail','customer_form','vehicle_form'] %}class="active" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7" r="3"/><path d="M3 20v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M21 20v-3a6 6 0 0 0-4-5"/></svg> Customers</a>
       <a href="{{ url_for('ai_settings') }}" {% if request.endpoint == 'ai_settings' %}class="active" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8" cy="7" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="10" cy="17" r="2" fill="currentColor"/></svg> AI settings</a>
     </nav>
     <div class="sidebar-footer"><span class="shop-dot"></span><div><strong>Moe's Auto Repair</strong><small>Dearborn, Michigan</small></div></div>
   </aside>
   <div class="workspace">
-    <header class="topbar no-print"><span>Repair management <span class="breadcrumb-sep">/</span> <strong>{% if request.endpoint == 'index' %}Overview{% elif request.endpoint == 'create_estimate' %}New estimate{% elif request.endpoint == 'edit_estimate' %}Edit estimate{% elif request.endpoint == 'view_estimate' %}Estimate details{% elif request.endpoint == 'ai_settings' %}AI settings{% else %}Saved estimates{% endif %}</strong></span><a class="topbar-link" href="{{ url_for('create_estimate') }}">+ New estimate</a></header>
+    <header class="topbar no-print"><span>Repair management <span class="breadcrumb-sep">/</span> <strong>{% if request.endpoint == 'index' %}Overview{% elif request.endpoint == 'create_estimate' %}New estimate{% elif request.endpoint == 'edit_estimate' %}Edit estimate{% elif request.endpoint == 'view_estimate' %}Estimate details{% elif request.endpoint in ['customers','customer_detail','customer_form','vehicle_form'] %}Customers{% elif request.endpoint == 'ai_settings' %}AI settings{% else %}Saved estimates{% endif %}</strong></span><a class="topbar-link" href="{{ url_for('create_estimate') }}">+ New estimate</a></header>
     <main class="container" id="main-content">
       {% with messages = get_flashed_messages(with_categories=true) %}{% if messages %}<div class="messages no-print" role="status">{% for category, message in messages %}<p class="message {{ category }}">{{ message }}</p>{% endfor %}</div>{% endif %}{% endwith %}
       {% block content %}{% endblock %}
     </main>
     <footer class="workspace-footer no-print">Moe's Auto Repair <span>•</span> Repair Estimate System</footer>
   </div>
-  <script src="{{ url_for('static', filename='workspace.js') }}?v=470" defer></script>
-  <script src="{{ url_for('static', filename='ai-workbench.js') }}?v=470" defer></script>
+  <script src="{{ url_for('static', filename='workspace.js') }}?v=500" defer></script>
+  <script src="{{ url_for('static', filename='ai-workbench.js') }}?v=500" defer></script>
 </body>
 </html>

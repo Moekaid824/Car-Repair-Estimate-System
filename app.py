@@ -10,6 +10,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from dotenv import load_dotenv
 import secrets
+from customer_management import migrate_profiles, register_customer_routes, get_selection, ensure_unique_vehicle, record_status, SNAPSHOTS, STATUSES
 from ai_settings import AIManager, AIError, MODELS
 from reliability import photo_side_conflicts, description_side_conflicts, COMPONENTS, TIME_SOURCES, clean_checklist, compact_checklist, attach_component_ids, reconcile_scope, clean_quality, apply_history
 from accuracy import review_plan, clean_accuracy, clean_photo_identity, valid_vin, identity_matches
@@ -147,6 +148,7 @@ def init_db():
         if column not in op_columns:
             conn.execute(f"ALTER TABLE labor_operations ADD COLUMN {column} {definition}")
     conn.execute("UPDATE estimates SET taxable_subtotal = subtotal WHERE taxable_subtotal IS NULL")
+    migrate_profiles(conn)
     conn.commit()
     conn.close()
     ai_manager.init()
@@ -317,12 +319,12 @@ def get_estimate_and_parts(estimate_id):
         """
         SELECT
             estimates.*,
-            customers.name AS customer_name,
-            customers.phone,
-            vehicles.vin,
-            vehicles.year,
-            vehicles.make,
-            vehicles.model
+            estimates.snapshot_name AS customer_name,
+            estimates.snapshot_phone AS phone,
+            estimates.snapshot_vin AS vin,
+            estimates.snapshot_year AS year,
+            estimates.snapshot_make AS make,
+            estimates.snapshot_model AS model
         FROM estimates
         JOIN customers ON estimates.customer_id = customers.id
         JOIN vehicles ON estimates.vehicle_id = vehicles.id
@@ -380,9 +382,10 @@ def index():
                    COALESCE(AVG(total), 0) AS average_value
             FROM estimates
         """).fetchone()
+        profile_stats = conn.execute("SELECT (SELECT COUNT(*) FROM customers) AS customers, (SELECT COUNT(*) FROM vehicles) AS vehicles, (SELECT COUNT(*) FROM estimates WHERE status IN ('Approved','In progress')) AS active_jobs").fetchone()
         recent = conn.execute("""
             SELECT estimates.id, estimates.created_at, estimates.total,
-                   customers.name AS customer_name, vehicles.year, vehicles.make, vehicles.model
+                   estimates.snapshot_name AS customer_name, estimates.snapshot_year AS year, estimates.snapshot_make AS make, estimates.snapshot_model AS model, estimates.status
             FROM estimates
             JOIN customers ON estimates.customer_id = customers.id
             JOIN vehicles ON estimates.vehicle_id = vehicles.id
@@ -390,7 +393,7 @@ def index():
         """).fetchall()
     finally:
         conn.close()
-    return render_template("index.html", stats=stats, recent=recent)
+    return render_template("index.html", stats=stats, recent=recent, profile_stats=profile_stats)
 
 
 def decode_vehicle_identity(vin):
@@ -1206,8 +1209,11 @@ def get_operations(estimate_id):
 
 @app.route("/create", methods=["GET", "POST"])
 def create_estimate():
-    parent_id = request.form.get("supplement_of", "") if request.method == "POST" else request.args.get("supplement_of", "")
-    parent = None
+    source = request.form if request.method == "POST" else request.args
+    parent_id = source.get("supplement_of", "")
+    customer_id = source.get("customer_id", "")
+    vehicle_id = source.get("vehicle_id", "")
+    parent = customer = vehicle = None
     if parent_id:
         if not str(parent_id).isdigit() or len(str(parent_id)) > 18:
             flash("Invalid original estimate.", "error")
@@ -1216,59 +1222,78 @@ def create_estimate():
         if parent is None or parent["supplement_of"] is not None:
             flash("Choose an original estimate to create a supplement.", "error")
             return redirect(url_for("estimates"))
-    if request.method == "POST":
-        try:
-            fields = read_customer_vehicle(request.form)
-            values, parts, operations = parse_estimate_form(request.form)
-            if parent:
-                for form_key, parent_key in (("customer_name", "customer_name"), ("phone", "phone"), ("vin", "vin"), ("vehicle_year", "year"), ("vehicle_make", "make"), ("vehicle_model", "model")):
-                    if fields[form_key] != (parent[parent_key] or ""):
-                        raise ValueError("A supplement must use the original estimate's customer and vehicle.")
-                values["supplement_of"] = parent["id"]
-        except ValueError as error:
-            flash(str(error), "error")
-            return redirect(url_for("create_estimate", supplement_of=parent["id"]) if parent else url_for("create_estimate"))
-        conn = get_db_connection()
-        try:
+        customer_id, vehicle_id = parent["customer_id"], parent["vehicle_id"]
+    conn = get_db_connection()
+    try:
+        customer, vehicle = get_selection(conn, customer_id, vehicle_id)
+        if request.method == "POST":
+            # Lock selected identity to the database, not hidden/browser-submitted fields.
             with conn:
-                customer_id = conn.execute("INSERT INTO customers (name, phone) VALUES (?, ?)", (fields["customer_name"], fields["phone"])).lastrowid
-                vehicle_id = conn.execute("INSERT INTO vehicles (customer_id, vin, year, make, model) VALUES (?, ?, ?, ?, ?)",
-                    (customer_id, fields["vin"], fields["vehicle_year"], fields["vehicle_make"], fields["vehicle_model"])).lastrowid
-                values.update(customer_id=customer_id, vehicle_id=vehicle_id, repair_description=fields["repair_description"],
-                              created_at=datetime.now().strftime("%Y-%m-%d %I:%M %p"))
+                conn.execute("BEGIN IMMEDIATE")
+                customer, vehicle = get_selection(conn, customer_id, vehicle_id)
+                fields = read_customer_vehicle(request.form)
+                values, parts, operations = parse_estimate_form(request.form)
+                if parent:
+                    for key, db_key in (("customer_name","customer_name"),("phone","phone"),("vin","vin"),("vehicle_year","year"),("vehicle_make","make"),("vehicle_model","model")):
+                        fields[key] = parent[db_key] or ""
+                    values["supplement_of"] = parent["id"]
+                else:
+                    if customer:
+                        for key, db_key in (("customer_name","name"),("phone","phone")):
+                            if fields[key] != customer[db_key].strip(): raise ValueError("Customer profile changed. Reopen the builder and review the details.")
+                    if vehicle:
+                        for key, db_key in (("vin","vin"),("vehicle_year","year"),("vehicle_make","make"),("vehicle_model","model")):
+                            if fields[key] != ((vehicle[db_key] or "").strip().upper() if key == "vin" else (vehicle[db_key] or "").strip()): raise ValueError("Vehicle profile changed. Reopen the builder and review the details.")
+                if not customer:
+                    customer_id = conn.execute("INSERT INTO customers(name,phone) VALUES (?,?)",(fields["customer_name"],fields["phone"])).lastrowid
+                if not vehicle:
+                    ensure_unique_vehicle(conn,customer_id,fields["vin"])
+                    vehicle_id = conn.execute("INSERT INTO vehicles(customer_id,vin,year,make,model) VALUES (?,?,?,?,?)",(customer_id,fields["vin"],fields["vehicle_year"],fields["vehicle_make"],fields["vehicle_model"])).lastrowid
+                values.update(customer_id=customer_id,vehicle_id=vehicle_id,repair_description=fields["repair_description"],created_at=datetime.now().strftime("%Y-%m-%d %I:%M %p"))
+                values.update({column:fields[key] for key,column in SNAPSHOTS.items()})
                 columns = ", ".join(values)
                 placeholders = ", ".join("?" for _ in values)
-                estimate_id = conn.execute(f"INSERT INTO estimates ({columns}) VALUES ({placeholders})", tuple(values.values())).lastrowid
-                save_estimate_lines(conn, estimate_id, parts, operations)
-        finally:
-            conn.close()
-        flash("Estimate created successfully.", "success")
-        return redirect(url_for("view_estimate", estimate_id=estimate_id))
-    return render_template("create_estimate.html", estimate=None, parts=[], operations=[], parent=parent)
+                estimate_id = conn.execute(f"INSERT INTO estimates ({columns}) VALUES ({placeholders})",tuple(values.values())).lastrowid
+                save_estimate_lines(conn,estimate_id,parts,operations)
+                record_status(conn,estimate_id,"Draft","Estimate created.")
+            flash("Estimate created successfully.", "success")
+            return redirect(url_for("view_estimate",estimate_id=estimate_id))
+    except ValueError as error:
+        flash(str(error),"error")
+        if request.method == "POST" and (parent or customer):
+            return redirect(url_for("create_estimate",supplement_of=parent["id"]) if parent else url_for("create_estimate",customer_id=customer["id"],vehicle_id=vehicle["id"] if vehicle else ""))
+        return redirect(url_for("customers") if customer_id or vehicle_id else url_for("create_estimate"))
+    finally:
+        conn.close()
+    return render_template("create_estimate.html",estimate=None,parts=[],operations=[],parent=parent,selected_customer=customer,selected_vehicle=vehicle)
 
 
 @app.route("/estimates")
 def estimates():
     conn = get_db_connection()
+    status_filter = request.args.get("status", "")
+    if status_filter not in STATUSES: status_filter = ""
     rows = conn.execute(
         """
         SELECT
             estimates.id,
             estimates.created_at,
             estimates.total,
-            customers.name AS customer_name,
-            vehicles.vin,
-            vehicles.year,
-            vehicles.make,
-            vehicles.model
+            estimates.snapshot_name AS customer_name,
+            estimates.snapshot_vin AS vin,
+            estimates.snapshot_year AS year,
+            estimates.snapshot_make AS make,
+            estimates.snapshot_model AS model,
+            estimates.status, estimates.customer_id
         FROM estimates
         JOIN customers ON estimates.customer_id = customers.id
         JOIN vehicles ON estimates.vehicle_id = vehicles.id
+        WHERE (? = '' OR estimates.status = ?)
         ORDER BY estimates.id DESC
-        """
+        """, (status_filter,status_filter)
     ).fetchall()
     conn.close()
-    return render_template("estimates.html", estimates=rows)
+    return render_template("estimates.html", estimates=rows, status_filter=status_filter)
 
 
 @app.route("/estimate/<int:estimate_id>")
@@ -1280,9 +1305,10 @@ def view_estimate(estimate_id):
     conn = get_db_connection()
     try:
         supplements = conn.execute("SELECT id, total FROM estimates WHERE supplement_of = ? ORDER BY id", (estimate_id,)).fetchall()
+        status_history = conn.execute("SELECT * FROM estimate_status_history WHERE estimate_id=? ORDER BY id DESC",(estimate_id,)).fetchall()
     finally:
         conn.close()
-    return render_template("view_estimate.html", estimate=estimate, parts=parts, operations=get_operations(estimate_id), supplements=supplements)
+    return render_template("view_estimate.html", estimate=estimate, parts=parts, operations=get_operations(estimate_id), supplements=supplements, status_history=status_history)
 
 
 @app.route("/estimate/<int:estimate_id>/edit", methods=["GET", "POST"])
@@ -1291,18 +1317,14 @@ def edit_estimate(estimate_id):
     if estimate is None:
         flash("Estimate not found.", "error")
         return redirect(url_for("estimates"))
-    conn = get_db_connection()
-    try:
-        locked_identity = bool(estimate["supplement_of"] or conn.execute("SELECT 1 FROM estimates WHERE supplement_of = ?", (estimate_id,)).fetchone())
-    finally:
-        conn.close()
+    locked_identity = True
     if request.method == "POST":
         try:
             fields = read_customer_vehicle(request.form)
             if locked_identity:
                 for form_key, db_key in (("customer_name", "customer_name"), ("phone", "phone"), ("vin", "vin"), ("vehicle_year", "year"), ("vehicle_make", "make"), ("vehicle_model", "model")):
-                    if fields[form_key] != (estimate[db_key] or ""):
-                        raise ValueError("Customer and vehicle identity is locked for linked estimates.")
+                    if fields[form_key] != ((estimate[db_key] or "").strip().upper() if form_key == "vin" else (estimate[db_key] or "").strip()):
+                        raise ValueError("Customer and vehicle identity is saved with the estimate. Create a new estimate to use updated profile details.")
             values, updated_parts, operations = parse_estimate_form(request.form)
         except ValueError as error:
             flash(str(error), "error")
@@ -1310,13 +1332,17 @@ def edit_estimate(estimate_id):
         conn = get_db_connection()
         try:
             with conn:
-                conn.execute("UPDATE customers SET name = ?, phone = ? WHERE id = ?", (fields["customer_name"], fields["phone"], estimate["customer_id"]))
-                conn.execute("UPDATE vehicles SET vin = ?, year = ?, make = ?, model = ? WHERE id = ?",
-                    (fields["vin"], fields["vehicle_year"], fields["vehicle_make"], fields["vehicle_model"], estimate["vehicle_id"]))
+                conn.execute("BEGIN IMMEDIATE")
+                current = conn.execute("SELECT status FROM estimates WHERE id=?",(estimate_id,)).fetchone()
+                if current is None:
+                    flash("Estimate no longer exists.","error")
+                    return redirect(url_for("estimates"))
                 values.update(repair_description=fields["repair_description"], updated_at=datetime.now().strftime("%Y-%m-%d %I:%M %p"))
                 assignments = ", ".join(f"{key} = ?" for key in values)
                 conn.execute(f"UPDATE estimates SET {assignments} WHERE id = ?", (*values.values(), estimate_id))
                 save_estimate_lines(conn, estimate_id, updated_parts, operations)
+                if current["status"] != "Draft":
+                    record_status(conn,estimate_id,"Draft","Estimate edited; review and approval required again.")
         finally:
             conn.close()
         flash("Estimate updated successfully.", "success")
@@ -1414,6 +1440,7 @@ Estimate data:
 @app.route("/estimate/<int:estimate_id>/delete", methods=["POST"])
 def delete_estimate(estimate_id):
     conn = get_db_connection()
+    conn.execute("BEGIN IMMEDIATE")
     estimate = conn.execute(
         "SELECT customer_id FROM estimates WHERE id = ?",
         (estimate_id,),
@@ -1428,13 +1455,15 @@ def delete_estimate(estimate_id):
         conn.close()
         flash("Delete linked supplements before deleting the original estimate.", "error")
         return redirect(url_for("view_estimate", estimate_id=estimate_id))
-    conn.execute("DELETE FROM customers WHERE id = ?", (estimate["customer_id"],))
+    conn.execute("DELETE FROM estimates WHERE id = ?", (estimate_id,))
     conn.commit()
     conn.close()
 
     flash("Estimate deleted successfully.", "success")
     return redirect(url_for("estimates"))
 
+
+register_customer_routes(app, get_db_connection)
 
 if __name__ == "__main__":
     init_db()

@@ -3,7 +3,7 @@
   <div class="photo-panel accuracy-panel">
     <h4>Vehicle &amp; estimate accuracy</h4>
     <p class="ai-note">Use Decode VIN above when available. A priced AI draft checks the supplied VIN against year, make and model. Without a VIN, manually confirm the vehicle. The decoder does not confirm parts fitment.</p>
-    <div class="accuracy-fields"><label for="vehicle-configuration">Trim / configuration (optional)<input id="vehicle-configuration" placeholder="e.g. Platinum MAX, LED headlamps"></label>
+    <div class="accuracy-fields"><label for="vehicle-configuration">Trim / configuration (optional)<input id="vehicle-configuration" value="{{ selected_vehicle.trim if selected_vehicle is defined and selected_vehicle and not parent else '' }}" placeholder="e.g. Platinum MAX, LED headlamps"></label>
     <label for="parts-preference">Parts pricing preference<select id="parts-preference">{% for kind in part_types %}<option {% if kind == "Aftermarket CAPA" %}selected{% endif %}>{{ kind }}</option>{% endfor %}</select></label></div>
     <label class="photo-consent"><input id="vehicle-confirmed" type="checkbox"> I verified the year, make, model and relevant configuration.</label>
     <p class="ai-note">Parts preference is a budget assumption only; verify actual classification and fitment. Confirmation is required for a priced Gemini draft. Changing vehicle details resets confirmation. Review any photo identity warning first.</p>

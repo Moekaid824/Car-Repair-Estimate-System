@@ -13,17 +13,20 @@
   action="{{ url_for('create_estimate') }}"
 >
   {% if parent %}<input type="hidden" name="supplement_of" value="{{ parent.id }}">{% endif %}
+  {% if selected_customer %}<input type="hidden" name="customer_id" value="{{ selected_customer.id }}">{% endif %}
+  {% if selected_vehicle %}<input type="hidden" name="vehicle_id" value="{{ selected_vehicle.id }}">{% endif %}
   <div class="builder-fields">
   {% if parent %}<section class="card form-section"><h3>Additional work only</h3><p>Original estimate #{{ parent.id }}: {{ money(parent.total) }}. Enter only newly discovered work. Do not repeat original parts or labor. This supplement is saved separately and does not change the original.</p><a class="text-link" href="{{ url_for('view_estimate', estimate_id=parent.id) }}">View original estimate</a></section>{% endif %}
   <section class="card form-section">
   <h3><span class="step-number">01</span> Customer Information</h3>
+  {% if selected_customer %}<p class="profile-link-note">Using saved customer <a class="text-link" href="{{ url_for('customer_detail',customer_id=selected_customer.id) }}">#{{ selected_customer.id }}</a>{% if selected_vehicle %} and vehicle #{{ selected_vehicle.id }}{% endif %}. {% if parent %}Original estimate contact details retained.{% else %}Profile details are prefilled and locked.{% endif %}</p>{% else %}<p class="profile-link-note">Returning customer? <a class="text-link" href="{{ url_for('customers') }}">Choose an existing customer and vehicle</a> before entering repair details.</p>{% endif %}
 
   <div class="form-grid two">
     <div>
       <label>Customer Name *</label>
       <input
         type="text"
-        name="customer_name" value="{{ parent.customer_name or '' if parent else '' }}" {% if parent %}readonly{% endif %}
+        name="customer_name" value="{{ parent.customer_name or '' if parent else (selected_customer.name if selected_customer else '') }}" {% if parent or selected_customer %}readonly{% endif %}
         placeholder="First & Last"
         required
       />
@@ -33,9 +36,9 @@
       <label>Phone Number *</label>
       <input
         type="tel"
-        name="phone" value="{{ parent.phone or '' if parent else '' }}" {% if parent %}readonly{% endif %}
+        name="phone" value="{{ parent.phone or '' if parent else (selected_customer.phone if selected_customer else '') }}" {% if parent or selected_customer %}readonly{% endif %}
         placeholder="xxx-xxx-xxxx"
-        maxlength="12"
+        maxlength="40"
         required
       />
     </div>
@@ -51,12 +54,12 @@
       <input
         type="text"
         id="vin"
-        name="vin" value="{{ parent.vin or '' if parent else '' }}" {% if parent %}readonly{% endif %}
+        name="vin" value="{{ parent.vin or '' if parent else (selected_vehicle.vin or '' if selected_vehicle else '') }}" {% if parent or selected_vehicle %}readonly{% endif %}
         placeholder="Enter 17-character VIN"
         maxlength="17"
       />
 
-      <button type="button" class="button secondary" onclick="decodeVin()" {% if parent %}disabled{% endif %}>
+      <button type="button" class="button secondary" onclick="decodeVin()" {% if parent or selected_vehicle %}disabled{% endif %}>
         Decode VIN
       </button>
     </div>
@@ -67,17 +70,17 @@
   <div class="form-grid three">
     <div>
       <label>Vehicle Year *</label>
-      <input type="text" name="vehicle_year" value="{{ parent.year or '' if parent else '' }}" {% if parent %}readonly{% endif %} placeholder="2013" required />
+      <input type="text" name="vehicle_year" value="{{ parent.year or '' if parent else (selected_vehicle.year or '' if selected_vehicle else '') }}" {% if parent or selected_vehicle %}readonly{% endif %} placeholder="2013" required />
     </div>
 
     <div>
       <label>Make *</label>
-      <input type="text" name="vehicle_make" value="{{ parent.make or '' if parent else '' }}" {% if parent %}readonly{% endif %} placeholder="Lexus" required />
+      <input type="text" name="vehicle_make" value="{{ parent.make or '' if parent else (selected_vehicle.make or '' if selected_vehicle else '') }}" {% if parent or selected_vehicle %}readonly{% endif %} placeholder="Lexus" required />
     </div>
 
     <div>
       <label>Model *</label>
-      <input type="text" name="vehicle_model" value="{{ parent.model or '' if parent else '' }}" {% if parent %}readonly{% endif %} placeholder="LFA" required />
+      <input type="text" name="vehicle_model" value="{{ parent.model or '' if parent else (selected_vehicle.model or '' if selected_vehicle else '') }}" {% if parent or selected_vehicle %}readonly{% endif %} placeholder="LFA" required />
     </div>
   </div>
 
@@ -189,6 +192,7 @@
   document
     .querySelectorAll("input[name='phone']")
     .forEach(function (phoneInput) {
+      if (phoneInput.readOnly) return;
       phoneInput.addEventListener("input", function () {
         formatPhoneNumber(phoneInput);
       });

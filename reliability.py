@@ -87,7 +87,7 @@ def apply_history(conn, plan, vin, vehicle):
     """Only exact VIN + identity + line description + category/quantity matches.
     Historical quotes/times are never promoted to current verified sources."""
     params=(vin,vehicle['vehicle_year'],vehicle['vehicle_make'],vehicle['vehicle_model'])
-    where='UPPER(v.vin)=? AND v.year=? AND LOWER(v.make)=LOWER(?) AND LOWER(v.model)=LOWER(?)'
+    where='UPPER(e.snapshot_vin)=? AND e.snapshot_year=? AND LOWER(e.snapshot_make)=LOWER(?) AND LOWER(e.snapshot_model)=LOWER(?)'
     parts=conn.execute(f'''SELECT p.*,e.id AS old_estimate FROM parts p JOIN estimates e ON p.estimate_id=e.id JOIN vehicles v ON e.vehicle_id=v.id WHERE {where} AND p.price_source='Supplier quote' AND p.part_cost>0 AND p.supplier<>'' AND p.quote_reference<>'' ORDER BY e.id DESC,p.id DESC''',params).fetchall()
     ops=conn.execute(f'''SELECT o.*,e.id AS old_estimate FROM labor_operations o JOIN estimates e ON o.estimate_id=e.id JOIN vehicles v ON e.vehicle_id=v.id WHERE {where} AND o.time_source='Documented labor time' AND o.hours>0 AND o.time_reference<>'' ORDER BY e.id DESC,o.id DESC''',params).fetchall()
     reused=[]

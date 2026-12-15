@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Customers{% endblock %}
+{% block content %}
+<section class="page-header split-title"><div><p class="eyebrow">CUSTOMER MANAGEMENT</p><h2>Customers</h2><p>Manage customer contacts, vehicles and repair estimate history.</p></div><a class="button" href="{{ url_for('customer_form') }}">+ Add customer</a></section>
+<section class="grid-3 dashboard-metrics" aria-label="Customer statistics">
+<article class="card metric"><span class="metric-label">Customer profiles</span><strong>{{ stats.customers }}</strong><span class="muted">Saved contacts</span></article>
+<article class="card metric"><span class="metric-label">Vehicles</span><strong>{{ stats.vehicles }}</strong><span class="muted">Across all customer profiles</span></article>
+<article class="card metric"><span class="metric-label">Estimates</span><strong>{{ stats.estimates }}</strong><span class="muted">Including supplements</span></article>
+</section>
+<section class="card table-card">
+<div class="section-heading search-toolbar"><div><h3>Customer directory</h3><p>{{ customers|length }} matching profiles</p></div><form class="directory-search" method="GET" action="{{ url_for('customers') }}"><label for="customer-search" class="sr-only">Search customer directory</label><input type="search" id="customer-search" name="q" value="{{ q }}" placeholder="Name, phone, email, vehicle or VIN"><button class="button secondary" type="submit">Search</button>{% if q %}<a class="text-link" href="{{ url_for('customers') }}">Clear</a>{% endif %}</form></div>
+{% if customers %}<div class="table-scroll"><table><thead><tr><th>Customer</th><th>Contact</th><th>Vehicles</th><th>Estimates</th><th class="numeric">Quoted value</th><th>Action</th></tr></thead><tbody>
+{% for c in customers %}<tr><td><a class="text-link" href="{{ url_for('customer_detail', customer_id=c.id) }}">{{ c.name }}</a><div class="muted directory-id">Customer #{{ c.id }}</div></td><td>{{ c.phone }}{% if c.email %}<div class="muted">{{ c.email }}</div>{% endif %}</td><td>{{ c.vehicle_count }}</td><td>{{ c.estimate_count }}</td><td class="numeric money">{{ money(c.quoted_total) }}</td><td><a class="button small secondary" href="{{ url_for('customer_detail',customer_id=c.id) }}">Open profile</a></td></tr>{% endfor %}
+</tbody></table></div>{% else %}<div class="empty-card"><h3>{{ 'No matching customers' if q else 'No customer profiles yet' }}</h3><p>{{ 'Try another search.' if q else 'Create a customer profile or save your first estimate.' }}</p><a class="button secondary" href="{{ url_for('customer_form') }}">Add customer</a></div>{% endif %}
+<p class="muted line-help directory-footer">Previously saved contacts are retained as separate profiles. Select an existing profile for repeat visits instead of creating a duplicate. Quoted values are not revenue or payments.</p>
+</section>
+{% endblock %}
