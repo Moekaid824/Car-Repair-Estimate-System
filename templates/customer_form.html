@@ -2,7 +2,7 @@
 {% block title %}{{ 'Edit Customer' if customer_id else 'Add Customer' }}{% endblock %}
 {% block content %}
 <section class="page-header"><p class="eyebrow">CUSTOMER MANAGEMENT</p><h2>{{ 'Edit customer' if customer_id else 'Add customer' }}</h2><p>Store reusable contact information for future estimates.</p></section>
-<form class="card profile-form" method="POST"><input type="hidden" name="csrf" value="{{ profile_csrf() }}">
+<form class="card profile-form" method="POST"><input type="hidden" name="_request_csrf" value="{{ request_csrf() }}"><input type="hidden" name="csrf" value="{{ profile_csrf() }}">
 <div class="form-grid two"><label>Customer name *<input name="name" value="{{ values.get('name','') }}" maxlength="160" required></label><label>Phone number *<input type="tel" name="phone" value="{{ values.get('phone','') }}" maxlength="40" required></label><label>Email address<input type="email" name="email" maxlength="254" value="{{ values.get('email','') }}"></label><label>Mailing address<input name="address" maxlength="500" value="{{ values.get('address','') }}"></label></div>
 <label>Internal customer notes<textarea name="notes" rows="5" maxlength="4000" placeholder="Preferences or contact instructions (not sent to AI)">{{ values.get('notes','') }}</textarea></label>
 <p class="muted">Contact updates apply to future estimates. Historical estimate details are preserved.</p><div class="button-row"><button class="button" type="submit">Save customer</button><a class="button secondary" href="{{ url_for('customer_detail',customer_id=customer_id) if customer_id else url_for('customers') }}">Cancel</a></div></form>

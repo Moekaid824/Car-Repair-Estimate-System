@@ -32,7 +32,7 @@
   let totalNode=null;
   function refreshDraftTotal(){if(!plan||!totalNode)return;const parts=plan.parts.filter(p=>!p.excluded),ops=plan.operations.filter(o=>!o.excluded);const unresolved=parts.filter(p=>Number(p.part_cost)<=0).length+ops.filter(o=>Number(o.hours)<=0).length;const total=parts.reduce((sum,p)=>sum+Number(p.part_cost)*Number(p.quantity),0)+ops.reduce((sum,o)=>sum+Number(o.hours)*Number(o.rate),0)+Number(plan.extra_costs||0);totalNode.textContent=`${unresolved?'Selected known amounts only':'Selected draft subtotal before tax'}: ${format.format(total)}`;}
   function setStatus(node,message,error=false){node.textContent=message;node.classList.toggle('error-text',error);}
-  async function send(url, options) {const response=await fetch(url,options);const result=await response.json();if(!response.ok||!result.success)throw new Error(result.message||'Request failed.');return result;}
+  async function send(url, options) {const headers=new Headers(options.headers||{});headers.set("X-CSRF-Token",document.querySelector('meta[name="csrf-token"]').content);const response=await fetch(url,{...options,headers});const result=await response.json();if(!response.ok||!result.success)throw new Error(result.message||'Request failed.');return result;}
   const unresolvedCount = draft => draft.parts.filter(p=>Number(p.part_cost)<=0).length + draft.operations.filter(o=>Number(o.hours)<=0).length;
   function discard(){plan=null;planResult.replaceChildren();planResult.hidden=true;planActions.hidden=true;reviewRow.hidden=true;reviewConfirm.checked=false;}
   function invalidateDraft(){

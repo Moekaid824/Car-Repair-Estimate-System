@@ -11,7 +11,7 @@
   class="estimate-form builder-layout"
   method="POST"
   action="{{ url_for('create_estimate') }}"
->
+><input type="hidden" name="_request_csrf" value="{{ request_csrf() }}">
   {% if parent %}<input type="hidden" name="supplement_of" value="{{ parent.id }}">{% endif %}
   {% if selected_customer %}<input type="hidden" name="customer_id" value="{{ selected_customer.id }}">{% endif %}
   {% if selected_vehicle %}<input type="hidden" name="vehicle_id" value="{{ selected_vehicle.id }}">{% endif %}

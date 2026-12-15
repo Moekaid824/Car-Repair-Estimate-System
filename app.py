@@ -10,6 +10,8 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from dotenv import load_dotenv
 import secrets
+from security import persistent_secret, migrate_security, register_security
+from business import migrate_business, register_business_routes, active_invoice, active_authorization, snapshot, scope_hash, invalidate_authorizations
 from customer_management import migrate_profiles, register_customer_routes, get_selection, ensure_unique_vehicle, record_status, SNAPSHOTS, STATUSES
 from ai_settings import AIManager, AIError, MODELS
 from reliability import photo_side_conflicts, description_side_conflicts, COMPONENTS, TIME_SOURCES, clean_checklist, compact_checklist, attach_component_ids, reconcile_scope, clean_quality, apply_history
@@ -17,11 +19,12 @@ from accuracy import review_plan, clean_accuracy, clean_photo_identity, valid_vi
 from advanced_ai import PRICE_SOURCES, MAX_PHOTOS, clean_photo, clean_plan, clean_observations, decode_json, text, number, missing_amounts, fill_missing_amounts
 
 app = Flask(__name__)
-app.secret_key = "change-this-secret-key"
 app.config["MAX_CONTENT_LENGTH"] = 14 * 1024 * 1024
 
-DB_PATH = Path(__file__).with_name("database.db")
 load_dotenv()
+DB_PATH = Path(os.getenv("REPAIR_DB_PATH", str(Path(__file__).with_name("database.db")))).expanduser().resolve()
+DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+app.secret_key = persistent_secret(app.instance_path)
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
@@ -149,6 +152,8 @@ def init_db():
             conn.execute(f"ALTER TABLE labor_operations ADD COLUMN {column} {definition}")
     conn.execute("UPDATE estimates SET taxable_subtotal = subtotal WHERE taxable_subtotal IS NULL")
     migrate_profiles(conn)
+    migrate_business(conn)
+    migrate_security(conn)
     conn.commit()
     conn.close()
     ai_manager.init()
@@ -1305,10 +1310,14 @@ def view_estimate(estimate_id):
     conn = get_db_connection()
     try:
         supplements = conn.execute("SELECT id, total FROM estimates WHERE supplement_of = ? ORDER BY id", (estimate_id,)).fetchall()
+        billing_doc = snapshot(conn, estimate_id)
+        billed_invoice = active_invoice(conn, estimate_id)
+        authorization = active_authorization(conn, estimate_id, billing_doc)
+        authorization_history = conn.execute("SELECT * FROM repair_authorizations WHERE estimate_id=? ORDER BY id DESC", (estimate_id,)).fetchall()
         status_history = conn.execute("SELECT * FROM estimate_status_history WHERE estimate_id=? ORDER BY id DESC",(estimate_id,)).fetchall()
     finally:
         conn.close()
-    return render_template("view_estimate.html", estimate=estimate, parts=parts, operations=get_operations(estimate_id), supplements=supplements, status_history=status_history)
+    return render_template("view_estimate.html", estimate=estimate, parts=parts, operations=get_operations(estimate_id), supplements=supplements, status_history=status_history, billed_invoice=billed_invoice, authorization=authorization, authorization_history=authorization_history, billing_scope_hash=scope_hash(billing_doc))
 
 
 @app.route("/estimate/<int:estimate_id>/edit", methods=["GET", "POST"])
@@ -1317,6 +1326,12 @@ def edit_estimate(estimate_id):
     if estimate is None:
         flash("Estimate not found.", "error")
         return redirect(url_for("estimates"))
+    with get_db_connection() as check_conn:
+        billed = active_invoice(check_conn, estimate_id)
+    check_conn.close()
+    if billed:
+        flash("An active invoice locks this estimate. Create a supplement or void the unpaid invoice before editing.", "error")
+        return redirect(url_for("view_estimate", estimate_id=estimate_id))
     locked_identity = True
     if request.method == "POST":
         try:
@@ -1333,6 +1348,9 @@ def edit_estimate(estimate_id):
         try:
             with conn:
                 conn.execute("BEGIN IMMEDIATE")
+                if active_invoice(conn, estimate_id):
+                    flash("Estimate has an active invoice and cannot be edited.", "error")
+                    return redirect(url_for("view_estimate", estimate_id=estimate_id))
                 current = conn.execute("SELECT status FROM estimates WHERE id=?",(estimate_id,)).fetchone()
                 if current is None:
                     flash("Estimate no longer exists.","error")
@@ -1341,6 +1359,7 @@ def edit_estimate(estimate_id):
                 assignments = ", ".join(f"{key} = ?" for key in values)
                 conn.execute(f"UPDATE estimates SET {assignments} WHERE id = ?", (*values.values(), estimate_id))
                 save_estimate_lines(conn, estimate_id, updated_parts, operations)
+                invalidate_authorizations(conn, estimate_id)
                 if current["status"] != "Draft":
                     record_status(conn,estimate_id,"Draft","Estimate edited; review and approval required again.")
         finally:
@@ -1350,7 +1369,7 @@ def edit_estimate(estimate_id):
     return render_template("edit_estimate.html", estimate=estimate, parts=parts, operations=get_operations(estimate_id), locked_identity=locked_identity)
 
 
-@app.route("/api/ai-review/<int:estimate_id>")
+@app.route("/api/ai-review/<int:estimate_id>", methods=["POST"])
 def ai_review(estimate_id):
     estimate, parts = get_estimate_and_parts(estimate_id)
 
@@ -1455,6 +1474,10 @@ def delete_estimate(estimate_id):
         conn.close()
         flash("Delete linked supplements before deleting the original estimate.", "error")
         return redirect(url_for("view_estimate", estimate_id=estimate_id))
+    if conn.execute("SELECT 1 FROM repair_authorizations WHERE estimate_id=?", (estimate_id,)).fetchone():
+        conn.close()
+        flash("Estimates with authorization or billing history cannot be deleted.", "error")
+        return redirect(url_for("view_estimate", estimate_id=estimate_id))
     conn.execute("DELETE FROM estimates WHERE id = ?", (estimate_id,))
     conn.commit()
     conn.close()
@@ -1464,7 +1487,9 @@ def delete_estimate(estimate_id):
 
 
 register_customer_routes(app, get_db_connection)
+register_business_routes(app, get_db_connection)
+register_security(app, get_db_connection)
 
 if __name__ == "__main__":
     init_db()
-    app.run(debug=True)
+    app.run(host="127.0.0.1", port=5000, debug=False)

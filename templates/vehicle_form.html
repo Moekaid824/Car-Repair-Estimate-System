@@ -2,7 +2,7 @@
 {% block title %}{{ 'Edit Vehicle' if vehicle_id else 'Add Vehicle' }}{% endblock %}
 {% block content %}
 <section class="page-header"><p class="eyebrow">CUSTOMER VEHICLES</p><h2>{{ 'Edit vehicle' if vehicle_id else 'Add vehicle' }}</h2><p>Customer: <a class="text-link" href="{{ url_for('customer_detail',customer_id=customer.id) }}">{{ customer.name }}</a></p></section>
-<form class="card profile-form" method="POST"><input type="hidden" name="csrf" value="{{ profile_csrf() }}">
+<form class="card profile-form" method="POST"><input type="hidden" name="_request_csrf" value="{{ request_csrf() }}"><input type="hidden" name="csrf" value="{{ profile_csrf() }}">
 <label>VIN (optional)<input name="vin" maxlength="17" value="{{ values.get('vin') or '' }}" placeholder="17-character VIN"></label>
 <div class="form-grid three"><label>Year *<input name="year" inputmode="numeric" maxlength="4" value="{{ values.get('year','') }}" required></label><label>Make *<input name="make" maxlength="80" value="{{ values.get('make','') }}" required></label><label>Model *<input name="model" maxlength="100" value="{{ values.get('model','') }}" required></label></div>
 <div class="form-grid three"><label>Trim / configuration<input name="trim" maxlength="120" value="{{ values.get('trim','') }}"></label><label>License plate<input name="plate" maxlength="30" value="{{ values.get('plate','') }}"></label><label>Mileage<input name="mileage" inputmode="numeric" maxlength="12" value="{{ values.get('mileage','') }}"></label></div>
