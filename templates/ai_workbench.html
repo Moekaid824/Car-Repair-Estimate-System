@@ -1,0 +1,32 @@
+<div class="ai-workbench">
+  <div class="workbench-title"><span class="eyebrow">AI WORKBENCH</span><h4>Damage analysis &amp; repair planning</h4><p class="muted">Draft suggestions for technician review. Nothing is applied automatically.</p></div>
+  <div class="photo-panel accuracy-panel">
+    <h4>Vehicle &amp; estimate accuracy</h4>
+    <p class="ai-note">Use Decode VIN above when available. A priced AI draft checks the supplied VIN against year, make and model. Without a VIN, manually confirm the vehicle. The decoder does not confirm parts fitment.</p>
+    <div class="accuracy-fields"><label for="vehicle-configuration">Trim / configuration (optional)<input id="vehicle-configuration" placeholder="e.g. Platinum MAX, LED headlamps"></label>
+    <label for="parts-preference">Parts pricing preference<select id="parts-preference">{% for kind in part_types %}<option {% if kind == "Aftermarket CAPA" %}selected{% endif %}>{{ kind }}</option>{% endfor %}</select></label></div>
+    <label class="photo-consent"><input id="vehicle-confirmed" type="checkbox"> I verified the year, make, model and relevant configuration.</label>
+    <p class="ai-note">Parts preference is a budget assumption only; verify actual classification and fitment. Confirmation is required for a priced Gemini draft. Changing vehicle details resets confirmation. Review any photo identity warning first.</p>
+  </div>
+  <div class="photo-panel">
+    <label for="damage-photos">Damage photos (optional)</label>
+    <input id="damage-photos" type="file" accept="image/jpeg,image/png,image/webp" multiple>
+    <p class="ai-note">Up to 3 photos, 4 MB each. Crop out faces, plates, VINs and personal information. Photos are sent to Google Gemini when you analyze them; the application does not save the photos.</p>
+    <div id="photo-thumbnails" class="photo-thumbnails"></div>
+    <label class="photo-consent"><input id="photo-consent" type="checkbox"> I have permission to send these photos to Gemini.</label>
+    <button class="button secondary" type="button" id="analyze-photos">Analyze Damage Photos</button>
+    <p id="photo-status" role="status" class="ai-note"></p>
+    <div id="photo-result" class="draft-panel" hidden></div>
+    <button class="button secondary" type="button" id="apply-photo-notes" hidden>Append visible damage to description</button>
+  </div>
+  <div class="photo-panel"><h4>Three-stage AI estimate review</h4><p class="ai-note">1. Component inspection &amp; evidence → 2. Itemized estimate → 3. Independent quality checks. Multiple API calls may take longer and use more quota. No extra charges are applied automatically.</p><label class="photo-consent"><input type="checkbox" id="reuse-history"> Reuse matching prior documented prices and labor times for this exact VIN (optional).</label><p class="ai-note">Historical references are local, not current supplier quotes. Match requires the same vehicle, line description and classification or labor category. Reconfirm before billing.</p></div>
+  <div class="button-row ai-action-row">
+    <button class="button" type="button" id="generate-ai-plan">Auto Fill Estimate With AI</button>
+    <button class="button secondary" type="button" id="lookup-database">Find Database Reference</button>
+  </div>
+  <p class="ai-note">Gemini drafts itemized repairs and rough prices. Vehicle Databases requires its own key and VIN and may return only a partial maintenance reference. Supplier quotes and manufacturer labor procedures must be checked separately. Do not include personal details in repair notes.</p>
+  <p id="estimate-ai-message" role="status" class="estimate-ai-message"></p>
+  <div id="plan-result" class="draft-panel" hidden></div>
+  <label class="photo-consent" id="review-confirm-row" hidden><input id="review-confirm" type="checkbox"> I reviewed the proposed scope, inspection-only items, pricing, and possible overlaps. This is a preliminary draft.</label>
+  <div id="plan-actions" class="button-row" hidden><button type="button" class="button" id="apply-plan">Apply Draft to Estimate</button><button type="button" class="button secondary" id="discard-plan">Discard Draft</button></div>
+</div>

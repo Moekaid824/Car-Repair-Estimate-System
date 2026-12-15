@@ -12,7 +12,7 @@
   method="POST"
   action="{{ url_for('edit_estimate', estimate_id=estimate.id) }}"
 >
-  <div class="builder-fields">
+  <div class="builder-fields">{% if locked_identity %}<section class="card form-section"><p>Customer and vehicle identity are locked because this estimate belongs to a linked supplement group.</p></section>{% endif %}
   <section class="card form-section">
   <h3><span class="step-number">01</span> Customer Information</h3>
 
@@ -21,7 +21,7 @@
       <label>Customer Name *</label>
       <input
         type="text"
-        name="customer_name"
+        name="customer_name" {% if locked_identity %}readonly{% endif %}
         value="{{ estimate.customer_name }}"
         required
       />
@@ -31,7 +31,7 @@
       <label>Phone Number *</label>
      <input
   type="tel"
-  name="phone"
+  name="phone" {% if locked_identity %}readonly{% endif %}
   value="{{ estimate.phone }}"
   placeholder="313-555-1234"
   maxlength="12"
@@ -50,13 +50,13 @@
       <input
         type="text"
         id="vin"
-        name="vin"
+        name="vin" {% if locked_identity %}readonly{% endif %}
         value="{{ estimate.vin or '' }}"
         placeholder="Enter 17-character VIN"
         maxlength="17"
       />
 
-      <button type="button" class="button secondary" onclick="decodeVin()">
+      <button type="button" class="button secondary" onclick="decodeVin()" {% if locked_identity %}disabled{% endif %}>
         Decode VIN
       </button>
     </div>
@@ -69,7 +69,7 @@
       <label>Vehicle Year *</label>
       <input
         type="text"
-        name="vehicle_year"
+        name="vehicle_year" {% if locked_identity %}readonly{% endif %}
         value="{{ estimate.year }}"
         required
       />
@@ -79,7 +79,7 @@
       <label>Make *</label>
       <input
         type="text"
-        name="vehicle_make"
+        name="vehicle_make" {% if locked_identity %}readonly{% endif %}
         value="{{ estimate.make }}"
         required
       />
@@ -89,7 +89,7 @@
       <label>Model *</label>
       <input
         type="text"
-        name="vehicle_model"
+        name="vehicle_model" {% if locked_identity %}readonly{% endif %}
         value="{{ estimate.model }}"
         required
       />
@@ -105,6 +105,7 @@
   <textarea name="repair_description" rows="5" required>{{ estimate.repair_description }}</textarea>
 </label>
 
+{% include "ai_workbench.html" %}
 <div class="description-ai-helper">
   <button type="button" class="button secondary" onclick="improveRepairDescription()">
     Improve Description With AI
@@ -158,6 +159,8 @@
       })
       .then(function (data) {
         if (data.success) {
+          if (vinInput.value.trim() !== vin) return;
+          window.resetVehicleConfirmation?.();
           document.querySelector("input[name='vehicle_year']").value =
             data.year || "";
           document.querySelector("input[name='vehicle_make']").value =
@@ -165,6 +168,8 @@
           document.querySelector("input[name='vehicle_model']").value =
             data.model || "";
 
+          const configuration = document.getElementById("vehicle-configuration");
+          if (configuration) configuration.value = [data.trim, data.body_class, data.engine].filter(Boolean).join(" / ");
           let details = `VIN decoded: ${data.year} ${data.make} ${data.model}`;
 
           if (data.trim) {

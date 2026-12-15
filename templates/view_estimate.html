@@ -14,7 +14,7 @@
 <section class="card estimate-detail">
   <div class="shop-info">
     <div><h2>Moe's Auto Repair</h2><p>Dearborn, Michigan</p><p>Phone: (804) 528-7719</p></div>
-    <div class="document-id"><strong>Estimate #{{ estimate.id }}</strong><p>Created {{ estimate.created_at }}</p>{% if estimate.updated_at %}<p>Updated {{ estimate.updated_at }}</p>{% endif %}</div>
+    <div class="document-id"><strong>{% if estimate.supplement_of %}Supplement #{{ estimate.id }} for estimate #{{ estimate.supplement_of }}{% else %}Estimate #{{ estimate.id }}{% endif %}</strong><p>Created {{ estimate.created_at }}</p>{% if estimate.updated_at %}<p>Updated {{ estimate.updated_at }}</p>{% endif %}</div>
   </div>
 
   <div class="button-row no-print estimate-actions">
@@ -29,6 +29,7 @@
       Edit Estimate
     </a>
 
+    {% if not estimate.supplement_of %}<a class="button secondary" href="{{ url_for('create_estimate', supplement_of=estimate.id) }}">Create Supplement</a>{% else %}<a class="button secondary" href="{{ url_for('view_estimate', estimate_id=estimate.supplement_of) }}">View Original Estimate</a>{% endif %}
     <button type="button" class="button secondary" onclick="window.print()">
       Print Estimate
     </button>
@@ -61,12 +62,13 @@
     </div>
   </div>
 
+  {% if supplements %}<section class="detail-panel no-print"><h3>Linked supplements</h3>{% for item in supplements %}<p><a href="{{ url_for('view_estimate', estimate_id=item.id) }}">Supplement #{{ item.id }}</a> — {{ money(item.total) }}</p>{% endfor %}<p><strong>Original + supplements: {{ money(estimate.total + (supplements|sum(attribute='total'))) }}</strong></p></section>{% endif %}
   <div class="estimate-grid">
     <section class="detail-panel"><h3>Customer Information</h3><p><strong>{{ estimate.customer_name }}</strong></p><p>{{ estimate.phone }}</p></section>
     <section class="detail-panel"><h3>Vehicle Information</h3><p><strong>{{ estimate.year }} {{ estimate.make }} {{ estimate.model }}</strong></p><p>VIN: {{ estimate.vin or "Not provided" }}</p></section>
   </div>
   <section class="detail-section"><h3>Repair Description</h3><div class="description-box">{{ estimate.repair_description }}</div></section>
-  <section class="detail-section"><h3>Parts</h3>
+  <section class="detail-section"><h3>Parts</h3><p class="muted line-help">Price sources are recorded by the estimator. AI and database references are not confirmed supplier quotes.</p>
   {% if parts %}
   <div class="table-scroll"><table class="estimate-table">
     <thead>
@@ -75,6 +77,7 @@
         <th>Classification</th>
         <th>Quantity</th>
         <th>Part Cost</th>
+        <th>Price Source</th>
         <th>Line Total</th>
       </tr>
     </thead>
@@ -82,10 +85,11 @@
     <tbody>
       {% for part in parts %}
       <tr>
-        <td>{{ part.part_name }}</td>
-        <td>{{ part.part_type }}</td>
+        <td>{{ part.part_name }}{% if part.part_number %}<br><small>Part #: {{ part.part_number }}</small>{% endif %}</td>
+        <td>{{ part.part_type }}{% if part.price_source == "Gemini estimate" and part.part_type != "Unspecified" %}<div><small>Budget assumption; verify</small></div>{% endif %}</td>
         <td>{{ part.quantity }}</td>
         <td>{{ money(part.part_cost) }}</td>
+        <td><span class="source-tag">{{ part.price_source }}</span>{% if part.supplier or part.quote_reference %}<div class="no-print"><small>{{ part.supplier }} {{ part.quote_reference }}</small></div>{% endif %}{% if part.price_source == "Supplier quote" and not (part.supplier and part.quote_reference) %}<small>Quote details missing</small>{% endif %}</td>
         <td>{{ money(part.line_total) }}</td>
       </tr>
       {% endfor %}
@@ -98,7 +102,7 @@
   </section>
   <section class="detail-section"><h3>Labor &amp; Paint Materials</h3>
   {% if operations %}<div class="table-scroll"><table class="estimate-table"><thead><tr><th>Operation</th><th>Category</th><th>Hours</th><th>Rate</th><th>Line total</th></tr></thead><tbody>
-  {% for op in operations %}<tr><td>{{ op.description }}</td><td>{{ op.category }}</td><td>{{ op.hours }}</td><td>{{ money(op.rate) }}</td><td>{{ money(op.line_total) }}</td></tr>{% endfor %}
+  {% for op in operations %}<tr><td>{{ op.description }}<div><small>{{ op.time_source }}{% if op.time_reference %} · {{ op.time_reference }}{% endif %}</small></div></td><td>{{ op.category }}</td><td>{{ op.hours }}</td><td>{{ money(op.rate) }}</td><td>{{ money(op.line_total) }}</td></tr>{% endfor %}
   </tbody></table></div>{% else %}<p>No labor or materials operations were added.</p>{% endif %}
   </section>
   <section class="detail-section"><h3>Estimate Totals</h3>

@@ -3,7 +3,7 @@
 {% block content %}
 <section class="page-header">
   <p class="eyebrow">ESTIMATE BUILDER</p>
-  <h2>Create New Estimate</h2>
+  <h2>{{ "Create Supplement for #" ~ parent.id if parent else "Create New Estimate" }}</h2>
   <p>Fill out the repair estimate form below.</p>
 </section>
 
@@ -12,7 +12,9 @@
   method="POST"
   action="{{ url_for('create_estimate') }}"
 >
+  {% if parent %}<input type="hidden" name="supplement_of" value="{{ parent.id }}">{% endif %}
   <div class="builder-fields">
+  {% if parent %}<section class="card form-section"><h3>Additional work only</h3><p>Original estimate #{{ parent.id }}: {{ money(parent.total) }}. Enter only newly discovered work. Do not repeat original parts or labor. This supplement is saved separately and does not change the original.</p><a class="text-link" href="{{ url_for('view_estimate', estimate_id=parent.id) }}">View original estimate</a></section>{% endif %}
   <section class="card form-section">
   <h3><span class="step-number">01</span> Customer Information</h3>
 
@@ -21,7 +23,7 @@
       <label>Customer Name *</label>
       <input
         type="text"
-        name="customer_name"
+        name="customer_name" value="{{ parent.customer_name or '' if parent else '' }}" {% if parent %}readonly{% endif %}
         placeholder="First & Last"
         required
       />
@@ -31,7 +33,7 @@
       <label>Phone Number *</label>
       <input
         type="tel"
-        name="phone"
+        name="phone" value="{{ parent.phone or '' if parent else '' }}" {% if parent %}readonly{% endif %}
         placeholder="xxx-xxx-xxxx"
         maxlength="12"
         required
@@ -49,12 +51,12 @@
       <input
         type="text"
         id="vin"
-        name="vin"
+        name="vin" value="{{ parent.vin or '' if parent else '' }}" {% if parent %}readonly{% endif %}
         placeholder="Enter 17-character VIN"
         maxlength="17"
       />
 
-      <button type="button" class="button secondary" onclick="decodeVin()">
+      <button type="button" class="button secondary" onclick="decodeVin()" {% if parent %}disabled{% endif %}>
         Decode VIN
       </button>
     </div>
@@ -65,17 +67,17 @@
   <div class="form-grid three">
     <div>
       <label>Vehicle Year *</label>
-      <input type="text" name="vehicle_year" placeholder="2013" required />
+      <input type="text" name="vehicle_year" value="{{ parent.year or '' if parent else '' }}" {% if parent %}readonly{% endif %} placeholder="2013" required />
     </div>
 
     <div>
       <label>Make *</label>
-      <input type="text" name="vehicle_make" placeholder="Lexus" required />
+      <input type="text" name="vehicle_make" value="{{ parent.make or '' if parent else '' }}" {% if parent %}readonly{% endif %} placeholder="Lexus" required />
     </div>
 
     <div>
       <label>Model *</label>
-      <input type="text" name="vehicle_model" placeholder="LFA" required />
+      <input type="text" name="vehicle_model" value="{{ parent.model or '' if parent else '' }}" {% if parent %}readonly{% endif %} placeholder="LFA" required />
     </div>
   </div>
 
@@ -90,19 +92,7 @@
       placeholder="Describe the damage and repairs needed..."
       required
     ></textarea>
-    <div class="estimate-ai-helper">
-      <button type="button" class="button" onclick="generateEstimateFields()">
-        Auto Fill Estimate With AI
-      </button>
-      <p class="ai-note">
-        This tool uses real Vehicle Databases repair data when available. If no
-        match is found, it may use Gemini AI or a built-in fallback. Review all
-        suggestions before saving.
-      </p>
-
-      <p id="estimate-ai-message" class="estimate-ai-message"></p>
-    </div>
-
+    {% include "ai_workbench.html" %}
     <div class="description-ai-helper">
       <button
         type="button"
@@ -126,7 +116,7 @@
     <dl class="summary-list"><div><dt>Parts</dt><dd data-total="parts">$0.00</dd></div><div><dt>Labor</dt><dd data-total="labor">$0.00</dd></div><div><dt>Paint materials</dt><dd data-total="materials">$0.00</dd></div><div><dt>Extra costs</dt><dd data-total="extra">$0.00</dd></div><div><dt>Subtotal</dt><dd data-total="subtotal">$0.00</dd></div><div><dt>Taxable subtotal</dt><dd data-total="taxable">$0.00</dd></div><div><dt>Tax</dt><dd data-total="tax">$0.00</dd></div><div class="summary-total"><dt>Estimated total</dt><dd data-total="total" aria-live="polite">$0.00</dd></div></dl>
     <p class="muted summary-note">Each line is rounded to cents. Tax applies only to selected categories. Review before saving.</p>
   <div class="button-row">
-    <button type="submit" class="button">Create Estimate</button>
+    <button type="submit" class="button">{{ "Save Supplement" if parent else "Create Estimate" }}</button>
     <a class="button secondary" href="{{ url_for('index') }}">Cancel</a>
   </div>
   </section>
@@ -154,6 +144,8 @@
       })
       .then(function (data) {
         if (data.success) {
+          if (vinInput.value.trim() !== vin) return;
+          window.resetVehicleConfirmation?.();
           document.querySelector("input[name='vehicle_year']").value =
             data.year || "";
           document.querySelector("input[name='vehicle_make']").value =
@@ -161,6 +153,8 @@
           document.querySelector("input[name='vehicle_model']").value =
             data.model || "";
 
+          const configuration = document.getElementById("vehicle-configuration");
+          if (configuration) configuration.value = [data.trim, data.body_class, data.engine].filter(Boolean).join(" / ");
           let details = `VIN decoded: ${data.year} ${data.make} ${data.model}`;
 
           if (data.trim) {
@@ -234,79 +228,6 @@
         message.className = "description-ai-message error-text";
       });
   }
-  function generateEstimateFields() {
-    const message = document.getElementById("estimate-ai-message");
-
-    const vinField = document.querySelector("input[name='vin']");
-    const yearField = document.querySelector("input[name='vehicle_year']");
-    const makeField = document.querySelector("input[name='vehicle_make']");
-    const modelField = document.querySelector("input[name='vehicle_model']");
-    const descriptionField = document.querySelector(
-      "textarea[name='repair_description']",
-    );
-
-    const description = descriptionField.value.trim();
-
-    if (!description) {
-      message.textContent = "Enter a repair description first.";
-      message.className = "estimate-ai-message error-text";
-      return;
-    }
-
-    if (([...document.querySelectorAll('#parts-container [name="part_name[]"]')].some(field => field.value.trim()) || document.querySelector('#operations-container .operation-row') || Number(document.querySelector('[name="extra_costs"]').value) || document.querySelector('[name="extra_cost_notes"]').value.trim()) && !window.confirm("Replace current parts, labor operations, and extra costs with AI suggestions?")) return;
-    message.textContent = "Generating estimate fields...";
-    message.className = "estimate-ai-message";
-
-    fetch("/api/generate-estimate-fields", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        vin: vinField ? vinField.value : "",
-        vehicle_year: yearField ? yearField.value : "",
-        vehicle_make: makeField ? makeField.value : "",
-        vehicle_model: modelField ? modelField.value : "",
-        description: description,
-      }),
-    })
-      .then(function (response) {
-        return response.json();
-      })
-      .then(function (data) {
-        if (!data.success) {
-          message.textContent = data.message;
-          message.className = "estimate-ai-message error-text";
-          return;
-        }
-
-        const suggestion = data.suggestion;
-
-        loadGeneratedParts(suggestion.parts);
-
-        // Keep the user's tax selections and rate. The old API returns only aggregate labor.
-        loadGeneratedOperations(suggestion);
-        document.querySelector("input[name='extra_costs']").value =
-          suggestion.extra_costs;
-
-        const notesField = document.querySelector(
-          "[name='extra_cost_notes']",
-        );
-        if (notesField) {
-          notesField.value = suggestion.extra_cost_notes;
-        }
-
-        document.querySelector(".estimate-form").dispatchEvent(new Event("estimate:updated"));
-        message.textContent =
-          data.message + " Source: " + data.source + ". Classify parts and split the suggested labor into verified operations before saving.";
-        message.className = "estimate-ai-message success-text";
-      })
-      .catch(function () {
-        message.textContent = "Could not generate estimate fields. Try again.";
-        message.className = "estimate-ai-message error-text";
-      });
-  }
-
   function formatPhoneNumber(input) {
     let numbers = input.value.replace(/\D/g, "");
 

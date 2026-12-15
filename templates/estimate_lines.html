@@ -1,6 +1,7 @@
 <section class="card form-section">
   <h3><span class="step-number">04</span> Parts</h3>
-  <p class="muted line-help">Classify parts and enter your quoted unit costs. AI suggestions remain unverified until reviewed.</p>
+  <p class="muted line-help">Classify parts and identify the origin of each price. Select Supplier quote only when you have confirmed an actual supplier quote. Prior supplier quotes must be reconfirmed.</p>
+  <div class="supplier-links no-print"><strong>Supplier lookup:</strong> <a href="https://lkqcorp.com/buyparts/" target="_blank" rel="noopener noreferrer">LKQ</a> · <a href="https://www.car-part.com/" target="_blank" rel="noopener noreferrer">Car-Part.com</a> · <a href="https://parts.ford.com/" target="_blank" rel="noopener noreferrer">Ford OEM</a> · <a href="https://www.partstrader.com/" target="_blank" rel="noopener noreferrer">PartsTrader</a><p class="ai-note">Open supplier catalogs separately; confirm VIN, trim, fitment, availability and quote. No live supplier prices are fetched by these links.</p></div>
   <div id="parts-container" class="line-container">
     {% for part in parts or [none] %}
     <div class="part-row line-card">
@@ -8,6 +9,11 @@
       <label>Classification<select name="part_type[]">{% for kind in part_types %}<option {% if part and part.part_type == kind %}selected{% endif %}>{{ kind }}</option>{% endfor %}</select></label>
       <label>Quantity<input type="number" name="quantity[]" value="{{ part.quantity if part else 1 }}" min="1" max="10000" step="1" required></label>
       <label>Unit cost ($)<input type="number" name="part_cost[]" value="{{ part.part_cost if part else '' }}" step="0.01" min="0" max="100000000" placeholder="0.00"></label>
+      <label class="price-source-field">Price source<select name="price_source[]">{% for source in price_sources %}<option {% if part and part.price_source == source %}selected{% endif %}>{{ source }}</option>{% endfor %}</select></label>
+      <details class="quote-details" {% if part and (part.supplier or part.part_number or part.quote_reference) %}open{% endif %}><summary>Part number &amp; supplier quote</summary><div class="accuracy-fields">
+      <label>Verified part number<input name="part_number[]" maxlength="120" value="{{ part.part_number if part else '' }}" placeholder="Supplier-confirmed only"></label>
+      <label>Supplier<input name="supplier[]" maxlength="160" value="{{ part.supplier if part else '' }}" placeholder="e.g. LKQ / dealer"></label>
+      <label>Quote reference / date<input name="quote_reference[]" maxlength="240" value="{{ part.quote_reference if part else '' }}" placeholder="Quote ID and date"></label></div><p class="ai-note">A Supplier quote requires a positive unit price, supplier and quote reference. Otherwise it saves as Manual / unverified.</p></details>
       <div class="line-end"><span>Line total <strong data-line-total>$0.00</strong></span><button type="button" class="remove-part-btn" onclick="removePart(this)">Remove</button></div>
     </div>
     {% endfor %}
@@ -16,7 +22,7 @@
 </section>
 <section class="card form-section">
   <h3><span class="step-number">05</span> Labor &amp; Paint Materials</h3>
-  <p class="muted line-help">Choose a category to use its default shop rate. Change the rate when necessary. Paint materials are billed separately from technician labor.</p>
+  <p class="muted line-help">Choose a category to use its default shop rate. Change the rate when necessary. Paint materials are billed separately from technician labor. Only mark a time Documented labor time when you have an actual guide or documented reference; enter its reference and date.</p>
   <div class="rate-strip">{% for category, rate in labor_rates.items() if category != 'General / other' %}<span>{{ category }} <strong>{{ money(rate) }}/hr</strong></span>{% endfor %}</div>
   <div id="operations-container" class="line-container">
     {% for op in operations %}
@@ -25,6 +31,8 @@
       <label>Category<select name="operation_category[]">{% for category in labor_rates %}<option {% if op.category == category %}selected{% endif %}>{{ category }}</option>{% endfor %}</select></label>
       <label>Hours<input type="number" name="operation_hours[]" value="{{ op.hours }}" min="0" max="10000" step="0.01" required></label>
       <label>Rate ($/hr)<input type="number" name="operation_rate[]" value="{{ op.rate }}" min="0" max="100000000" step="0.01" required></label>
+      <label>Labor time source<select name="time_source[]">{% for source in time_sources %}<option {% if op.time_source == source %}selected{% endif %}>{{ source }}</option>{% endfor %}</select></label>
+      <label>Time reference / date<input name="time_reference[]" maxlength="240" value="{{ op.time_reference or '' }}" placeholder="Documented source / operation / date"></label>
       <div class="line-end"><span>Line total <strong data-line-total>$0.00</strong></span><button type="button" class="remove-part-btn" onclick="removeOperation(this)">Remove</button></div>
     </div>
     {% endfor %}
@@ -44,5 +52,6 @@
     {% endfor %}
   </fieldset>
   <p class="muted line-help">New estimates start with parts selected; confirm which charges are taxable for each job. Existing estimates retain their previous tax treatment. This setting is not a tax compliance determination.</p>
+  <p class="ai-note error-text" id="labor-tax-warning" hidden>Technician labor is selected for tax. Verify whether it should be taxable for this job; saved selections are not changed automatically.</p>
 </section>
-<script id="estimate-config" type="application/json">{{ {'rates': labor_rates, 'partTypes': part_types}|tojson }}</script>
+<script id="estimate-config" type="application/json">{{ {'rates': labor_rates, 'partTypes': part_types, 'priceSources': price_sources, 'timeSources': time_sources}|tojson }}</script>
