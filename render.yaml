@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: repair-estimate-studio
+    runtime: python
+    plan: free
+    buildCommand: python -m pip install -r requirements.txt
+    startCommand: python portfolio.py
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.10"
+      - key: FLASK_SECRET_KEY
+        generateValue: true
